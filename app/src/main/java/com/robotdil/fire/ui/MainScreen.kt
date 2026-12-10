@@ -72,6 +72,7 @@ fun MainScreen(vm: FireViewModel, onNavigate: (Screen) -> Unit, onMic: () -> Uni
     val motion = vm.motion.state.collectAsState()
     val lastBubble = remember { mutableStateOf("") }
     ui.bubble?.let { lastBubble.value = it }
+    val bubbleAlpha by animateFloatAsState(if (ui.bubble != null) 1f else 0f, tween(250), label = "bubble-alpha")
 
     Box(
         Modifier
@@ -104,13 +105,19 @@ fun MainScreen(vm: FireViewModel, onNavigate: (Screen) -> Unit, onMic: () -> Uni
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp),
                     onTouch = { zone, gesture -> vm.onTouch(zone, gesture) }
                 )
-                AnimatedVisibility(
-                    visible = ui.bubble != null,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp, start = 24.dp, end = 24.dp),
-                    enter = fadeIn() + scaleIn(initialScale = 0.9f),
-                    exit = fadeOut()
-                ) {
-                    SpeechBubble(lastBubble.value)
+                if (bubbleAlpha > 0.01f) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 4.dp, start = 24.dp, end = 24.dp)
+                            .graphicsLayer {
+                                alpha = bubbleAlpha
+                                scaleX = 0.92f + 0.08f * bubbleAlpha
+                                scaleY = 0.92f + 0.08f * bubbleAlpha
+                            }
+                    ) {
+                        SpeechBubble(lastBubble.value)
+                    }
                 }
             }
 
