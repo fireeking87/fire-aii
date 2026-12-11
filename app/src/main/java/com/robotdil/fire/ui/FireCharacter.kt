@@ -60,6 +60,8 @@ import kotlin.random.Random
 // ---------------------------------------------------------------------------------------------
 private const val DESIGN_W = 10f
 private const val DESIGN_H = 13.4f
+/** Alto de diseño del modo «solo cara»: de la punta de las alas hasta justo debajo de la cabeza. */
+private const val FACE_H = 8.2f
 private const val MAX_BODY_TILT_DEG = 10f
 
 private val ShellColor = Color(0xFF0E0818)
@@ -100,17 +102,18 @@ private class Scene(
     fun y(v: Float) = top + v * u
 }
 
-private fun zoneAt(o: Offset, w: Float, h: Float): TouchZone {
-    val u = minOf(w / DESIGN_W, h / DESIGN_H)
+private fun zoneAt(o: Offset, w: Float, h: Float, faceOnly: Boolean): TouchZone {
+    val designH = if (faceOnly) FACE_H else DESIGN_H
+    val u = minOf(w / DESIGN_W, h / designH)
     val cx = w / 2f
-    val top = (h - DESIGN_H * u) / 2f
+    val top = (h - designH * u) / 2f
     val dx = (o.x - cx) / u
     val dy = (o.y - top) / u
     return when {
         dy in 3.1f..6.0f && abs(dx) in 0.2f..2.8f -> TouchZone.EYES
         dy in 5.9f..7.2f && abs(dx) <= 1.5f -> TouchZone.MOUTH
         dy in 0.2f..7.9f && abs(dx) <= 4.9f -> TouchZone.HEAD
-        dy in 7.9f..DESIGN_H && abs(dx) <= 3.4f -> TouchZone.BODY
+        !faceOnly && dy in 7.9f..DESIGN_H && abs(dx) <= 3.4f -> TouchZone.BODY
         else -> TouchZone.NONE
     }
 }
@@ -126,8 +129,10 @@ fun FireCharacter(
     animId: Int,
     motion: State<MotionState>,
     modifier: Modifier = Modifier,
+    faceOnly: Boolean = false,
     onTouch: (TouchZone, TouchGesture) -> Unit
 ) {
+    val faceOnlyNow by rememberUpdatedState(faceOnly)
     // Expresión objetivo (el modo "afecto" cierra los ojos felices al mantener presionada la cabeza).
     val base = emotion.params()
     val target = if (affection) base.copy(eyeClosed = 1f, cheek = 0f, mouthCurve = 1f, glow = 1.45f) else base
@@ -217,15 +222,16 @@ fun FireCharacter(
     Canvas(
         modifier = modifier.pointerInput(Unit) {
             detectTapGestures(
-                onTap = { off -> touchCb(zoneAt(off, size.width.toFloat(), size.height.toFloat()), TouchGesture.TAP) },
-                onLongPress = { off -> touchCb(zoneAt(off, size.width.toFloat(), size.height.toFloat()), TouchGesture.LONG_PRESS) }
+                onTap = { off -> touchCb(zoneAt(off, size.width.toFloat(), size.height.toFloat(), faceOnlyNow), TouchGesture.TAP) },
+                onLongPress = { off -> touchCb(zoneAt(off, size.width.toFloat(), size.height.toFloat(), faceOnlyNow), TouchGesture.LONG_PRESS) }
             )
         }
     ) {
         val p = animator.current()
-        val u = minOf(size.width / DESIGN_W, size.height / DESIGN_H)
+        val designH = if (faceOnly) FACE_H else DESIGN_H
+        val u = minOf(size.width / DESIGN_W, size.height / designH)
         val cx = size.width / 2f
-        val top = (size.height - DESIGN_H * u) / 2f
+        val top = (size.height - designH * u) / 2f
 
         val breath = sin(breathPhase.value * 2f * PI.toFloat())
         val m = motion.value
@@ -256,7 +262,7 @@ fun FireCharacter(
         )
 
         // Resplandor ambiental violeta.
-        val glowCenter = Offset(cx, s.y(6.2f))
+        val glowCenter = Offset(cx, s.y(if (faceOnly) 4.6f else 6.2f))
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(sceneColor.copy(alpha = (0.30f * p.glow).coerceIn(0f, 0.55f)), Color.Transparent),
@@ -266,7 +272,8 @@ fun FireCharacter(
         )
 
         // Transformación global: salto, aplastamiento, inclinación del cuerpo y meneo.
-        val bodyPivot = Offset(cx, s.y(12.8f))
+        // En «solo cara» todo gira alrededor del centro de la cabeza; con cuerpo, alrededor de los pies.
+        val bodyPivot = Offset(cx, s.y(if (faceOnly) 4.7f else 12.8f))
         val bodyTilt = tx * MAX_BODY_TILT_DEG + wiggle.value
         val breathScale = 1f + 0.012f * breath * p.breathAmp
         withTransform({
@@ -275,7 +282,7 @@ fun FireCharacter(
             rotate(bodyTilt, bodyPivot)
             scale(breathScale, breathScale, bodyPivot)
         }) {
-            drawBody(s, breath)
+            if (!faceOnly) drawBody(s, breath)
 
             val headDx = tx * 0.35f * u
             val headDy = (-ty * 0.35f + 0.08f * breath * p.breathAmp) * u

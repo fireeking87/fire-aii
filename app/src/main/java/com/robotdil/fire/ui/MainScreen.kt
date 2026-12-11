@@ -69,6 +69,7 @@ import kotlin.math.sin
 @Composable
 fun MainScreen(vm: FireViewModel, onNavigate: (Screen) -> Unit, onMic: () -> Unit) {
     val ui by vm.ui.collectAsState()
+    val settings by vm.settings.collectAsState()
     val motion = vm.motion.state.collectAsState()
     val lastBubble = remember { mutableStateOf("") }
     ui.bubble?.let { lastBubble.value = it }
@@ -102,6 +103,7 @@ fun MainScreen(vm: FireViewModel, onNavigate: (Screen) -> Unit, onMic: () -> Uni
                     anim = ui.anim,
                     animId = ui.animId,
                     motion = motion,
+                    faceOnly = settings.faceOnly,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp),
                     onTouch = { zone, gesture -> vm.onTouch(zone, gesture) }
                 )
@@ -147,7 +149,11 @@ fun MainScreen(vm: FireViewModel, onNavigate: (Screen) -> Unit, onMic: () -> Uni
 
 @Composable
 private fun StatusChip(ui: FireUiState) {
-    val text = if (ui.mode == FireMode.AWAKE) "${ui.mode.label} · ${ui.emotion.label}" else ui.mode.label
+    val text = when {
+        ui.mode == FireMode.AWAKE && ui.hfActive && ui.hfStatus.isNotEmpty() -> "${ui.mode.label} · ${ui.hfStatus}"
+        ui.mode == FireMode.AWAKE -> "${ui.mode.label} · ${ui.emotion.label}"
+        else -> ui.mode.label
+    }
     Box(
         Modifier
             .padding(top = 6.dp)

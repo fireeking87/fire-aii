@@ -1,6 +1,10 @@
 package com.robotdil.fire.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +53,9 @@ private val sleepOptions = listOf(
 @Composable
 fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
     val s by vm.settings.collectAsState()
+    val ui by vm.ui.collectAsState()
+    val heard by vm.heard.collectAsState()
+    val context = LocalContext.current
     val frames by vm.frames.collectAsState()
     var showLocale by remember { mutableStateOf(false) }
     var showVoice by remember { mutableStateOf(false) }
@@ -57,6 +64,54 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
 
     ScreenFrame("Configuración", onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp)) {
+
+            // ---------------- Manos libres ----------------
+            Section("Manos libres (como Jarvis)")
+            SwitchRow(
+                "Escuchar «Fire» siempre",
+                "Fire escucha su nombre sin internet, incluso con la app cerrada. Mientras escucha verás una notificación fija.",
+                s.handsFree
+            ) { vm.updateSettings { c -> c.copy(handsFree = it) } }
+            if (s.handsFree) {
+                Text(
+                    "Estado del oído: ${if (ui.hfActive) (ui.hfStatus.ifEmpty { "activo" }) else "apagado (se enciende solo al abrir la app)"}",
+                    color = FireColors.VioletBright, fontSize = 13.sp
+                )
+                Text(
+                    "Di «Fire» y luego tu orden (o «Fire» y espera el «¿Sí?»). Tras una respuesta te sigue escuchando unos segundos sin repetir su nombre.",
+                    color = FireColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)
+                )
+                if (heard.isNotEmpty()) {
+                    Text("Lo último que Fire escuchó:", color = FireColors.Lavender, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                    heard.forEach { Text("• $it", color = FireColors.Muted, fontSize = 12.sp) }
+                }
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { vm.startNameTraining() }) { Text("Enseñarle su nombre") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { vm.forgetLearnedNames() }) { Text("Olvidar") }
+                }
+                Text(
+                    "Si no te responde al decir «Fire», toca «Enseñarle su nombre» y dilo 3 veces: así aprende cómo lo escribe el reconocedor." +
+                        if (s.wakeAliases.isNotBlank()) " Aprendidos: ${s.wakeAliases}." else "",
+                    color = FireColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)
+                )
+                OutlinedButton(
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                    modifier = Modifier.padding(top = 8.dp)
+                ) { Text("Abrir ajustes de la app (batería)") }
+                Text(
+                    "Para que no se apague solo: en esos ajustes pon Batería en «Sin restricciones» y activa «Inicio automático» si tu teléfono lo tiene.",
+                    color = FireColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            SwitchRow("Mostrar solo la cara", "Desactívalo para ver el cuerpo completo de Fire.", s.faceOnly) {
+                vm.updateSettings { c -> c.copy(faceOnly = it) }
+            }
 
             // ---------------- Sensores ----------------
             Section("Sensores de movimiento")
@@ -90,13 +145,18 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
             ClickRow("Idioma de reconocimiento", localeOptions.firstOrNull { it.first == s.recognitionLocale }?.second ?: s.recognitionLocale) {
                 showLocale = true
             }
-            ClickRow("Voz de Fire", if (s.voiceName.isEmpty()) "Predeterminada del sistema" else s.voiceName) { showVoice = true }
+            ClickRow("Voz de Fire", vm.currentVoiceDescription()) { showVoice = true }
+            Text(
+                "Fire elige solo la mejor voz en español instalada. Para una voz más natural, instala los «Servicios de voz de Google» " +
+                    "(Play Store) y en Ajustes de Android > Texto a voz descarga las voces en español de alta calidad.",
+                color = FireColors.Muted, fontSize = 12.sp
+            )
             SliderRow("Velocidad", s.speechRate, 0.6f, 1.6f, "%.1f×".format(s.speechRate)) { vm.updateSettings { c -> c.copy(speechRate = it) } }
             SliderRow("Tono", s.speechPitch, 0.6f, 1.6f, "%.1f".format(s.speechPitch)) { vm.updateSettings { c -> c.copy(speechPitch = it) } }
             OutlinedButton(onClick = { vm.testVoice() }) { Text("Probar voz") }
             Text(
-                "El micrófono solo se abre cuando tocas el botón; no escucha en segundo plano. " +
-                    "El reconocimiento lo hace el servicio de voz de tu teléfono y puede requerir internet.",
+                "Con «Escuchar Fire siempre» el micrófono queda abierto (con aviso fijo) y el reconocimiento es local, sin internet. " +
+                    "Si lo apagas, el micrófono solo se abre al tocar el botón y usa el servicio de voz de tu teléfono (puede requerir internet).",
                 color = FireColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)
             )
 
@@ -171,7 +231,7 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
     }
     if (showVoice) {
         val voices = remember { vm.voices() }
-        val options = listOf("" to "Predeterminada del sistema") + voices.map { it.name to it.label }
+        val options = listOf("" to "Automática (la mejor disponible)") + voices.map { it.name to it.label }
         ChoiceDialog("Voz de Fire", options, s.voiceName,
             onSelect = { v -> vm.updateSettings { c -> c.copy(voiceName = v) } }, onDismiss = { showVoice = false })
     }

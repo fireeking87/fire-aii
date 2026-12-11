@@ -11,5 +11,9 @@ data class FireUiState(
     val affection: Boolean = false,
     val anim: AnimKind = AnimKind.NONE,
     val animId: Int = 0,
-    val notice: String? = null
+    val notice: String? = null,
+    /** El oído manos libres está activo (servicio de escucha en marcha). */
+    val hfActive: Boolean = false,
+    /** Texto de estado del oído: «Di «Fire»», «Preparando el oído…», etc. */
+    val hfStatus: String = ""
 )

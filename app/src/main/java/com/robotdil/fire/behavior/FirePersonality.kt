@@ -81,6 +81,9 @@ object FirePersonality {
         if (repeated) pick("¡Ya, ya, me mareé!", "¡Basta de sacudidas!", "¡Mi cabeza da vueltas!")
         else pick("¡Uaaa! ¡Qué sacudida!", "¡Todo se mueve!", "¡Cuidado! ¡Me vas a marear!")
 
+    /** Lo que dice cuando oye su nombre y espera una orden. */
+    fun attentionLine(): String = pick("¿Sí?", "Dime.", "Te escucho.", "¿Qué pasa?")
+
     fun wakeLine(): String = pick("¡Buenos días! ¿Ya es de día?", "Mmm... ¡hola! Ya desperté.", "¡Estoy despierto!")
 
     fun proactiveLine(): String = pick(

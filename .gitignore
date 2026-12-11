@@ -8,3 +8,6 @@
 /captures/
 .externalNativeBuild/
 .cxx/
+
+# Modelo de voz sin internet (se descarga al compilar, ver scripts/download-model.sh)
+app/src/main/assets/model-es/

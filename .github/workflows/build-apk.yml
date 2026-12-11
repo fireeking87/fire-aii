@@ -19,6 +19,8 @@ jobs:
           java-version: 17
       - name: Aceptar licencias del Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Descargar modelo de voz sin internet (Vosk, español)
+        run: bash scripts/download-model.sh
       - name: Compilar APK de depuración
         run: chmod +x ./gradlew && ./gradlew assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4

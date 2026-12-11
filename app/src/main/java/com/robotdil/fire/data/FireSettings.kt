@@ -16,7 +16,11 @@ data class SettingsData(
     val recognitionLocale: String = "es-MX",
     val voiceName: String = "",
     val speechRate: Float = 1f,
-    val speechPitch: Float = 1.1f,
+    val speechPitch: Float = 1f,
+    // Manos libres y aspecto
+    val handsFree: Boolean = true,
+    val faceOnly: Boolean = true,
+    val wakeAliases: String = "",
     // Comportamiento
     val proactive: Boolean = true,
     val autoSleepSeconds: Int = 120,
@@ -52,6 +56,9 @@ class FireSettings(context: Context) {
             voiceName = prefs.getString("voiceName", d.voiceName) ?: d.voiceName,
             speechRate = prefs.getFloat("speechRate", d.speechRate),
             speechPitch = prefs.getFloat("speechPitch", d.speechPitch),
+            handsFree = prefs.getBoolean("handsFree", d.handsFree),
+            faceOnly = prefs.getBoolean("faceOnly", d.faceOnly),
+            wakeAliases = prefs.getString("wakeAliases", d.wakeAliases) ?: d.wakeAliases,
             proactive = prefs.getBoolean("proactive", d.proactive),
             autoSleepSeconds = prefs.getInt("autoSleepSeconds", d.autoSleepSeconds),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
@@ -74,6 +81,9 @@ class FireSettings(context: Context) {
             .putString("voiceName", s.voiceName)
             .putFloat("speechRate", s.speechRate)
             .putFloat("speechPitch", s.speechPitch)
+            .putBoolean("handsFree", s.handsFree)
+            .putBoolean("faceOnly", s.faceOnly)
+            .putString("wakeAliases", s.wakeAliases)
             .putBoolean("proactive", s.proactive)
             .putInt("autoSleepSeconds", s.autoSleepSeconds)
             .putBoolean("keepScreenOn", s.keepScreenOn)

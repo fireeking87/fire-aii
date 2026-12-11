@@ -1,9 +1,11 @@
 package com.robotdil.fire
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.SystemClock
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
+import androidx.core.content.ContextCompat
 import com.robotdil.fire.behavior.AnimKind
 import com.robotdil.fire.behavior.Emotion
 import com.robotdil.fire.behavior.FireMode
@@ -17,6 +19,7 @@ import com.robotdil.fire.core.FireKnowledge
 import com.robotdil.fire.core.FireLearning
 import com.robotdil.fire.core.FireMemory
 import com.robotdil.fire.core.FireResearch
+import com.robotdil.fire.core.tokenize
 import com.robotdil.fire.data.ChatMessage
 import com.robotdil.fire.data.Fact
 import com.robotdil.fire.data.FireDb
@@ -30,9 +33,14 @@ import com.robotdil.fire.hardware.FireProtocol
 import com.robotdil.fire.hardware.NoLink
 import com.robotdil.fire.hardware.RobotEvent
 import com.robotdil.fire.sensors.MotionController
+import com.robotdil.fire.voice.HandsFreeEar
 import com.robotdil.fire.voice.VoiceController
+import com.robotdil.fire.voice.WakeWord
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,10 +50,14 @@ import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 /**
- * Orquesta el comportamiento de Fire: estado, emociones, táctil, sensores, voz y cerebro.
- * No contiene nada de dibujo; la UI solo observa [ui] y llama a las funciones públicas.
+ * Motor de Fire: orquesta estado, emociones, táctil, sensores, voz, oído manos libres y cerebro.
+ * Aunque conserva el nombre FireViewModel, NO es un ViewModel de Android: vive en [FireApplication]
+ * para seguir funcionando cuando la pantalla está cerrada (servicio de escucha).
+ * No contiene nada de dibujo; la UI solo observa [ui] y llama a sus funciones públicas.
  */
-class FireViewModel(app: Application) : AndroidViewModel(app) {
+class FireViewModel(private val app: Application) {
+
+    private val viewModelScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // ---- Módulos ----
     private val settingsStore = FireSettings(app)
@@ -69,6 +81,9 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Últimos frames del protocolo que SE ENVIARÍAN al robot (vista previa; no hay robot conectado). */
     val frames = MutableStateFlow<List<String>>(emptyList())
+
+    /** Últimas frases que el oído manos libres entendió (para ver cómo escribe «Fire» el reconocedor). */
+    val heard = MutableStateFlow<List<String>>(emptyList())
 
     val motion = MotionController(app) { onShake() }
 
@@ -103,21 +118,45 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
 
         override fun onSpeakDone() {
             if (_ui.value.mode == FireMode.SPEAKING) {
-                setMode(FireMode.AWAKE)
+                afterSpeech()
                 setEmotion(_ui.value.emotion, 3000)
             }
         }
     })
 
+    private val ear = HandsFreeEar(app, object : HandsFreeEar.Callbacks {
+        override fun onStatus(status: HandsFreeEar.Status, detail: String) {
+            val text = when (status) {
+                HandsFreeEar.Status.LOADING -> "Preparando el oído…"
+                HandsFreeEar.Status.LISTENING -> "Di «Fire»"
+                HandsFreeEar.Status.ERROR -> "El oído tiene un problema"
+                HandsFreeEar.Status.STOPPED -> ""
+            }
+            mutate { it.copy(hfStatus = text) }
+            if (status == HandsFreeEar.Status.ERROR) showNotice(detail)
+        }
+
+        override fun onPartial(text: String) = onHeardPartial(text)
+
+        override fun onFinal(text: String) = onHeard(text)
+    })
+
     // ---- Estado interno ----
     private var foreground = false
+    private var hfActive = false
     private var lastActivity = SystemClock.elapsedRealtime()
     private var animCounter = 0
+    private var conversationUntil = 0L
+    private var training = false
+    private var trainingCount = 0
     private var bubbleJob: Job? = null
     private var revertJob: Job? = null
     private var noticeJob: Job? = null
     private var affectionJob: Job? = null
     private var processJob: Job? = null
+    private var listenJob: Job? = null
+    private var resumeJob: Job? = null
+    private var trainingJob: Job? = null
     private var lastSoftReact = 0L
     private val recentTaps = ArrayDeque<Long>()
     private val recentShakes = ArrayDeque<Long>()
@@ -165,7 +204,7 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        // Dormirse por inactividad.
+        // Dormirse por inactividad (solo con la pantalla abierta).
         viewModelScope.launch {
             while (true) {
                 delay(5000)
@@ -196,28 +235,209 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------- Ciclo de vida ----------
+    // ---------- Ciclo de vida de la pantalla ----------
 
     fun onAppResumed() {
         foreground = true
         markActivity()
         if (settingsStore.state.value.sensorsEnabled) motion.start()
+        ensureHandsFreeService()
     }
 
     fun onAppPaused() {
         foreground = false
         motion.stop()
         voice.cancelListening()
-        voice.stopSpeaking()
-        val m = _ui.value.mode
-        if (m == FireMode.LISTENING || m == FireMode.SPEAKING) setMode(FireMode.AWAKE)
+        // Con el oído manos libres activo, Fire sigue hablando y escuchando aunque cierres la pantalla.
+        if (!hfActive) {
+            voice.stopSpeaking()
+            val m = _ui.value.mode
+            if (m == FireMode.LISTENING || m == FireMode.SPEAKING) setMode(FireMode.AWAKE)
+        }
     }
 
-    override fun onCleared() {
+    fun shutdown() {
+        ear.stop()
         voice.release()
         motion.stop()
         db.close()
-        super.onCleared()
+    }
+
+    // ---------- Oído manos libres ----------
+
+    /** Arranca el servicio de escucha (si el ajuste está activo y hay permiso de micrófono). */
+    fun ensureHandsFreeService() {
+        if (!settingsStore.state.value.handsFree) return
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        if (FireListenService.running) return
+        try {
+            ContextCompat.startForegroundService(app, Intent(app, FireListenService::class.java))
+        } catch (e: Exception) {
+            showNotice("No pude iniciar el modo manos libres: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    fun stopHandsFreeService() {
+        try {
+            app.stopService(Intent(app, FireListenService::class.java))
+        } catch (e: Exception) {
+            // Ya detenido.
+        }
+    }
+
+    /** Lo llama el servicio al crearse. */
+    fun startHandsFree() {
+        if (hfActive) return
+        hfActive = true
+        mutate { it.copy(hfActive = true, hfStatus = "Preparando el oído…") }
+        ear.start()
+    }
+
+    /** Lo llama el servicio al destruirse. */
+    fun stopHandsFree() {
+        if (!hfActive) return
+        hfActive = false
+        ear.stop()
+        listenJob?.cancel()
+        resumeJob?.cancel()
+        mutate { it.copy(hfActive = false, hfStatus = "") }
+        if (_ui.value.mode == FireMode.LISTENING) setMode(FireMode.AWAKE)
+    }
+
+    private fun wakeAliases(): Set<String> {
+        val learned = settingsStore.state.value.wakeAliases.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        return WakeWord.defaultAliases + learned
+    }
+
+    /** Aviso visual temprano: si ya se oye «Fire» a medias, Fire pone cara de escuchar. */
+    private fun onHeardPartial(text: String) {
+        if (!hfActive || training) return
+        val s = _ui.value
+        if (s.mode == FireMode.AWAKE && WakeWord.detect(text, wakeAliases()) != null) {
+            markActivity()
+            setMode(FireMode.LISTENING)
+            scheduleListenTimeout(6000)
+        }
+        if (_ui.value.mode == FireMode.LISTENING) mutate { it.copy(partial = text) }
+    }
+
+    private fun onHeard(raw: String) {
+        val t = raw.trim()
+        if (t.isEmpty() || !hfActive) return
+        heard.update { (it + t).takeLast(6) }
+        if (training) {
+            learnAlias(t)
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val match = WakeWord.detect(t, wakeAliases())
+        val mode = _ui.value.mode
+        when {
+            match != null && match.command.isNotBlank() -> {
+                conversationUntil = now + FOLLOW_UP_MS
+                sendText(match.command)
+            }
+            match != null -> activateListening()
+            now < conversationUntil && (mode == FireMode.AWAKE || mode == FireMode.LISTENING) -> sendText(t)
+            mode == FireMode.LISTENING && now >= conversationUntil -> {
+                // Falsa alarma: se oyó algo parecido a «Fire» pero no era para mí.
+                setMode(FireMode.AWAKE)
+                setEmotion(Emotion.HAPPY, 0)
+            }
+            else -> Unit // Conversación ajena: se ignora.
+        }
+    }
+
+    /** «Fire» a secas: responde y queda escuchando la orden. */
+    private fun activateListening() {
+        markActivity()
+        if (_ui.value.mode == FireMode.SLEEPING) wake()
+        conversationUntil = SystemClock.elapsedRealtime() + FOLLOW_UP_MS
+        val line = FirePersonality.attentionLine()
+        showBubble(line, 2500)
+        triggerAnim(AnimKind.BOUNCE)
+        val spoke = settingsStore.state.value.speakReplies && speak(line)
+        if (spoke) {
+            setMode(FireMode.SPEAKING)
+        } else {
+            setMode(FireMode.LISTENING)
+            scheduleListenTimeout(FOLLOW_UP_MS)
+        }
+    }
+
+    private fun openListenWindow() {
+        conversationUntil = SystemClock.elapsedRealtime() + FOLLOW_UP_MS
+        setMode(FireMode.LISTENING)
+        scheduleListenTimeout(FOLLOW_UP_MS)
+    }
+
+    private fun scheduleListenTimeout(ms: Long) {
+        listenJob?.cancel()
+        listenJob = viewModelScope.launch {
+            delay(ms)
+            if (_ui.value.mode == FireMode.LISTENING && hfActive) {
+                setMode(FireMode.AWAKE)
+                setEmotion(Emotion.HAPPY, 0)
+            }
+        }
+    }
+
+    /** Después de hablar: con manos libres vuelve a escuchar (ventana de seguimiento); si no, descansa. */
+    private fun afterSpeech() {
+        if (hfActive) {
+            conversationUntil = SystemClock.elapsedRealtime() + FOLLOW_UP_MS
+            setMode(FireMode.LISTENING)
+            scheduleListenTimeout(FOLLOW_UP_MS)
+        } else {
+            setMode(FireMode.AWAKE)
+        }
+    }
+
+    /** Enseña a Fire cómo «escribe» el reconocedor su nombre: se dice «Fire» varias veces y se guardan las variantes. */
+    fun startNameTraining() {
+        if (!hfActive) {
+            showNotice("Activa primero el oído manos libres (Configuración > Manos libres).")
+            return
+        }
+        training = true
+        trainingCount = 0
+        trainingJob?.cancel()
+        showNotice("Di «Fire» en voz alta, una vez cada vez (3 veces).")
+        trainingJob = viewModelScope.launch {
+            delay(30_000)
+            endTraining()
+        }
+    }
+
+    private fun endTraining() {
+        training = false
+        trainingJob?.cancel()
+    }
+
+    private fun learnAlias(text: String) {
+        val blocked = setOf(
+            "si", "no", "ya", "hola", "que", "como", "y", "a", "el", "la", "de", "en", "un", "una", "fue", "dire", "tire",
+            "ok", "mi", "tu", "se", "lo", "me", "te", "es", "muy", "bien", "hey", "oye", "eh", "ey"
+        )
+        val word = tokenize(text).filter { it.length in 2..9 && it !in blocked }.lastOrNull()
+        if (word == null) {
+            showNotice("No entendí una palabra clara. Di «Fire» otra vez.")
+            return
+        }
+        trainingCount++
+        if (word in wakeAliases()) {
+            showNotice("Te oí «$word»: ya lo conocía ($trainingCount/3).")
+        } else {
+            val current = settingsStore.state.value.wakeAliases.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            settingsStore.update { it.copy(wakeAliases = (current + word).joinToString(",")) }
+            showNotice("Aprendí: cuando oiga «$word» entenderé «Fire» ($trainingCount/3).")
+        }
+        if (trainingCount >= 3) endTraining()
+    }
+
+    fun forgetLearnedNames() {
+        settingsStore.update { it.copy(wakeAliases = "") }
+        showNotice("Olvidé los nombres aprendidos.")
     }
 
     // ---------- Táctil ----------
@@ -316,6 +536,7 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sleep() {
         processJob?.cancel()
+        listenJob?.cancel()
         voice.cancelListening()
         voice.stopSpeaking()
         bubbleJob?.cancel()
@@ -331,6 +552,10 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onMicPressed() {
         markActivity()
+        if (hfActive) {
+            micPressedHandsFree()
+            return
+        }
         when (_ui.value.mode) {
             FireMode.SLEEPING -> {
                 wake()
@@ -343,6 +568,28 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
             }
             FireMode.THINKING -> Unit
             FireMode.AWAKE -> startListening()
+        }
+    }
+
+    /** Con el oído manos libres el botón solo abre/cierra la ventana de escucha (el micrófono ya está abierto). */
+    private fun micPressedHandsFree() {
+        when (_ui.value.mode) {
+            FireMode.SLEEPING -> {
+                wake()
+                openListenWindow()
+            }
+            FireMode.LISTENING -> {
+                listenJob?.cancel()
+                conversationUntil = 0L
+                setMode(FireMode.AWAKE)
+                setEmotion(Emotion.HAPPY, 0)
+            }
+            FireMode.SPEAKING -> {
+                voice.stopSpeaking()
+                setMode(FireMode.AWAKE)
+            }
+            FireMode.THINKING -> Unit
+            FireMode.AWAKE -> openListenWindow()
         }
     }
 
@@ -366,6 +613,7 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
         val t = text.trim()
         if (t.isEmpty()) return
         markActivity()
+        listenJob?.cancel()
         if (_ui.value.mode == FireMode.SLEEPING) wake()
         processJob?.cancel()
         processJob = viewModelScope.launch {
@@ -387,7 +635,7 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
             if (settingsStore.state.value.speakReplies && speak(reply.text)) {
                 setMode(FireMode.SPEAKING)
             } else {
-                setMode(FireMode.AWAKE)
+                afterSpeech()
                 setEmotion(emo, 5000)
             }
         }
@@ -403,6 +651,9 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
     }
+
+    /** Nombre de la voz que se usa ahora mismo (para mostrarlo en Configuración). */
+    fun currentVoiceDescription(): String = voice.describeCurrentVoice(settingsStore.state.value.voiceName)
 
     private fun speak(text: String): Boolean {
         val s = settingsStore.state.value
@@ -524,8 +775,23 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
                 partial = if (m == FireMode.LISTENING) s.partial else ""
             )
         }
+        if (hfActive) updateEarPause(prev, m)
         if (prev == FireMode.SLEEPING && m != FireMode.SLEEPING) publish(FireCommand.WAKE)
         publish(FireProtocol.commandFor(m, _ui.value.emotion))
+    }
+
+    /** El oído se pausa mientras Fire piensa o habla (para no oírse a sí mismo) y vuelve poco después. */
+    private fun updateEarPause(prev: FireMode, m: FireMode) {
+        resumeJob?.cancel()
+        if (m == FireMode.SPEAKING || m == FireMode.THINKING) {
+            ear.setPaused(true)
+        } else {
+            val wait = if (prev == FireMode.SPEAKING) 700L else 0L
+            resumeJob = viewModelScope.launch {
+                if (wait > 0) delay(wait)
+                ear.setPaused(false)
+            }
+        }
     }
 
     /** Cambia la emoción; si [holdMs] > 0 vuelve a feliz (estado base) pasado ese tiempo. */
@@ -549,5 +815,10 @@ class FireViewModel(app: Application) : AndroidViewModel(app) {
         val frame = FireProtocol.encode(cmd)
         frames.update { (it + frame.trim()).takeLast(8) }
         if (link.isConnected) link.send(frame)
+    }
+
+    private companion object {
+        /** Tiempo tras «Fire» (o tras una respuesta) en que Fire sigue escuchando sin repetir su nombre. */
+        const val FOLLOW_UP_MS = 8000L
     }
 }

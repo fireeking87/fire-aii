@@ -55,6 +55,16 @@ class DemoBrain : BrainProvider {
                 if (f != null) BrainReply("Según lo que me pediste recordar: $f.", Emotion.HAPPY)
                 else BrainReply("Todavía no sé cómo te llamas. Dime \"me llamo...\" y lo recordaré.", Emotion.CURIOUS)
             }
+            word("habla", "hablame", "hablar") || has("di algo", "dime algo") ->
+                BrainReply(
+                    pick(
+                        "¡Aquí estoy! Me gusta cuando inclinas el teléfono, hago equilibrio.",
+                        "Una vez soñé que era un robot de verdad. Espera... ¡sí lo soy!",
+                        "Estoy en modo demo, pero igual te hablo: ¿qué quieres saber?",
+                        "Hablo, hablo y hablo. ¿Y tú, cómo estás?"
+                    ),
+                    Emotion.HAPPY
+                )
             has("adios", "chao", "hasta luego", "nos vemos") ->
                 BrainReply(pick("¡Hasta pronto! Aquí te espero.", "¡Chao! Vuelve cuando quieras."), Emotion.HAPPY)
             has("buenas noches") ->

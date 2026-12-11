@@ -2,7 +2,9 @@ package com.robotdil.fire.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -52,6 +54,34 @@ fun FireApp(vm: FireViewModel) {
         if (granted) vm.onMicPressed()
         else vm.showNotice("Sin el permiso del micrófono no puedo escucharte. Puedes activarlo en los ajustes de Android o escribirme en Conversaciones.")
     }
+    // Manos libres: pide micrófono (y notificaciones, que Android exige para el aviso fijo) y arranca el servicio.
+    val handsFreePermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micOk) {
+            vm.ensureHandsFreeService()
+        } else {
+            vm.updateSettings { s -> s.copy(handsFree = false) }
+            vm.showNotice("Sin el permiso del micrófono no puedo escuchar «Fire». Puedes activarlo después en Configuración > Manos libres.")
+        }
+    }
+    LaunchedEffect(settings.handsFree) {
+        if (settings.handsFree) {
+            val missing = buildList {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    add(Manifest.permission.RECORD_AUDIO)
+                }
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            if (missing.isEmpty()) vm.ensureHandsFreeService() else handsFreePermissions.launch(missing.toTypedArray())
+        } else {
+            vm.stopHandsFreeService()
+        }
+    }
+
     val onMic = {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (granted) vm.onMicPressed() else micPermission.launch(Manifest.permission.RECORD_AUDIO)

@@ -2,6 +2,8 @@ package com.robotdil.fire.voice
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +12,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import java.util.Locale
 
 /**
@@ -67,13 +70,16 @@ class VoiceController(private val context: Context, private val cb: Callbacks) {
         ttsLanguageOk = ok
     }
 
+    /** Id de la última frase de la respuesta actual: solo al terminarla se avisa de que Fire acabó de hablar. */
+    @Volatile private var lastUtteranceId: String? = null
+
     private val utteranceListener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {
             main.post { cb.onSpeakStart() }
         }
 
         override fun onDone(utteranceId: String?) {
-            main.post { cb.onSpeakDone() }
+            if (utteranceId == lastUtteranceId) main.post { cb.onSpeakDone() }
         }
 
         @Deprecated("Deprecated in Java")
@@ -86,21 +92,99 @@ class VoiceController(private val context: Context, private val cb: Callbacks) {
         }
     }
 
-    /** Devuelve true si el texto quedó en cola para hablarse. */
+    /**
+     * Devuelve true si el texto quedó en cola para hablarse.
+     * Con [voiceName] vacío se elige automáticamente la mejor voz en español instalada.
+     * La respuesta se divide en frases con una pequeña pausa entre ellas para sonar menos robótica.
+     */
     fun speak(text: String, voiceName: String, rate: Float, pitch: Float): Boolean {
         val t = tts ?: return false
         if (!ttsReady) return false
-        if (voiceName.isNotEmpty()) {
-            val v = try { t.voices?.firstOrNull { it.name == voiceName } } catch (e: Exception) { null }
-            if (v != null) t.voice = v else setupLanguage(t)
+        val chosen: Voice? = if (voiceName.isNotEmpty()) {
+            try { t.voices?.firstOrNull { it.name == voiceName } } catch (e: Exception) { null }
+        } else {
+            pickBestVoice(t)
+        }
+        if (chosen != null) {
+            t.voice = chosen
         } else {
             setupLanguage(t)
+            if (!ttsLanguageOk) return false
         }
-        if (voiceName.isEmpty() && !ttsLanguageOk) return false
         t.setSpeechRate(rate.coerceIn(0.5f, 2f))
         t.setPitch(pitch.coerceIn(0.5f, 2f))
-        val id = "fire-${utteranceCounter++}"
-        return t.speak(text.take(3500), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
+
+        val parts = splitSentences(cleanForSpeech(text))
+        if (parts.isEmpty()) return false
+        var ok = true
+        parts.forEachIndexed { i, p ->
+            val id = "fire-${utteranceCounter++}"
+            val last = i == parts.lastIndex
+            if (last) lastUtteranceId = id
+            val queue = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            if (t.speak(p, queue, null, id) != TextToSpeech.SUCCESS) ok = false
+            if (!last) t.playSilentUtterance(170, TextToSpeech.QUEUE_ADD, "fire-s-${utteranceCounter++}")
+        }
+        return ok
+    }
+
+    private fun cleanForSpeech(text: String): String = text
+        .replace(Regex("https?://\\S+"), "")
+        .replace(Regex("[*_#`~>|\\[\\]{}]"), "")
+        .replace(Regex("[\\p{So}\\p{Cs}]"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(3000)
+
+    private fun splitSentences(text: String): List<String> =
+        Regex("(?<=[.!?…])\\s+").split(text)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .flatMap { if (it.length > 220) it.chunked(220) else listOf(it) }
+
+    private fun isOnline(): Boolean = try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun regionScore(l: Locale): Int = when (l.country.uppercase(Locale.ROOT)) {
+        "MX", "US" -> 3
+        "ES" -> 1
+        else -> 2 // es-419 y otros países de Latinoamérica
+    }
+
+    /** La voz en español de mayor calidad. Las voces «en línea» solo se usan si hay internet. */
+    private fun pickBestVoice(t: TextToSpeech): Voice? {
+        val all = try { t.voices.orEmpty() } catch (e: Exception) { emptySet() }
+        val spanish = all.filter { it.locale.language == "es" && !it.features.orEmpty().contains("notInstalled") }
+        if (spanish.isEmpty()) return null
+        val usable = if (isOnline()) spanish else spanish.filter { !it.isNetworkConnectionRequired }.ifEmpty { spanish }
+        return usable.maxWithOrNull(
+            compareBy<Voice>(
+                { it.quality },
+                { regionScore(it.locale) },
+                { if (it.isNetworkConnectionRequired) 0 else 1 },
+                { -it.latency }
+            )
+        )
+    }
+
+    /** Texto para Configuración: qué voz se usa ahora. */
+    fun describeCurrentVoice(voiceName: String): String {
+        val t = tts
+        if (t == null || !ttsReady) return "La voz todavía se está iniciando"
+        if (voiceName.isNotEmpty()) return voiceName
+        val v = pickBestVoice(t) ?: return "No hay voces en español instaladas"
+        return "Automática: ${v.name} (${qualityLabel(v.quality)})"
+    }
+
+    private fun qualityLabel(q: Int): String = when {
+        q >= Voice.QUALITY_VERY_HIGH -> "calidad muy alta"
+        q >= Voice.QUALITY_HIGH -> "calidad alta"
+        q >= Voice.QUALITY_NORMAL -> "calidad normal"
+        else -> "calidad básica"
     }
 
     fun stopSpeaking() {
@@ -120,7 +204,8 @@ class VoiceController(private val context: Context, private val cb: Callbacks) {
                 .map {
                     VoiceInfo(
                         it.name,
-                        "${it.name} · ${it.locale.displayName}" + if (it.isNetworkConnectionRequired) " (en línea)" else ""
+                        "${it.name} · ${it.locale.displayName} · ${qualityLabel(it.quality)}" +
+                            if (it.isNetworkConnectionRequired) " (en línea)" else ""
                     )
                 }
         } catch (e: Exception) {
