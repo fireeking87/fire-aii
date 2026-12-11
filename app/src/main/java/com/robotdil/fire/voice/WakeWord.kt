@@ -5,20 +5,25 @@ import com.robotdil.fire.core.normalizeText
 data class WakeMatch(val command: String)
 
 /**
- * Detección de la palabra de activación «Fire» sobre texto ya reconocido.
- * El reconocedor en español puede escribir «Fire» de varias formas («fair», «faire»...),
- * por eso hay alias por defecto y el usuario puede enseñarle los suyos (Configuración > Manos libres).
+ * Detección de la palabra de activación «Aurex» sobre texto ya reconocido (reconocimiento local, sin internet).
+ * El reconocedor en español puede escribirla de otras formas, por eso hay alias por defecto,
+ * se aceptan dos palabras pegadas («au rex») y el usuario puede enseñarle las suyas (entrenamiento al abrir).
  */
 object WakeWord {
-    val defaultAliases: Set<String> = setOf("fire", "fair", "faire", "fayer", "faier", "fiar", "fiare", "fyre", "fai", "faiar")
+    val defaultAliases: Set<String> = setOf(
+        "aurex", "aurek", "aureks", "aurecs", "aurex", "orex", "oreks", "orecs", "aurejs", "auerex", "aurekz"
+    )
 
     /** Devuelve null si la frase no empieza con la palabra de activación (se admiten hasta 2 palabras antes: «oye», «hey»...). */
     fun detect(text: String, aliases: Set<String>): WakeMatch? {
         val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val idx = words.indexOfFirst { w -> clean(w) in aliases }
-        if (idx < 0 || idx > 2) return null
-        val command = words.drop(idx + 1).joinToString(" ").trim()
-        return WakeMatch(command)
+        for (idx in 0..minOf(2, words.size - 1)) {
+            if (clean(words[idx]) in aliases) return WakeMatch(words.drop(idx + 1).joinToString(" ").trim())
+            if (idx + 1 < words.size && (clean(words[idx]) + clean(words[idx + 1])) in aliases) {
+                return WakeMatch(words.drop(idx + 2).joinToString(" ").trim())
+            }
+        }
+        return null
     }
 
     private fun clean(w: String): String = normalizeText(w).filter { it.isLetterOrDigit() }

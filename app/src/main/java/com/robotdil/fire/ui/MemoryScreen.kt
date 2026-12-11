@@ -38,7 +38,7 @@ import com.robotdil.fire.FireViewModel
 @Composable
 fun MemoryScreen(vm: FireViewModel, onBack: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
-    ScreenFrame("Memoria de Fire", onBack) {
+    ScreenFrame("Memoria de AUREX", onBack) {
         Column(Modifier.fillMaxSize()) {
             TabRow(selectedTabIndex = tab, containerColor = FireColors.Black, contentColor = FireColors.VioletBright) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Recuerdos") })
@@ -55,14 +55,14 @@ private fun FactsTab(vm: FireViewModel) {
     var text by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         Text(
-            "Fire solo recuerda lo que tú autorizas: aquí o diciéndole \"recuerda que...\". " +
-                "Guardar un dato no es entrenar un modelo: se le entrega a Fire como contexto cuando conversan.",
+            "AUREX solo recuerda lo que tú autorizas: aquí o diciéndole \"recuerda que...\". " +
+                "Guardar un dato no es entrenar un modelo: se le entrega a AUREX como contexto cuando conversan.",
             color = FireColors.Muted, fontSize = 13.sp
         )
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text, onValueChange = { text = it },
-                modifier = Modifier.weight(1f), placeholder = { Text("Algo que Fire deba recordar") }, maxLines = 2
+                modifier = Modifier.weight(1f), placeholder = { Text("Algo que AUREX deba recordar") }, maxLines = 2
             )
             IconButton(onClick = { vm.addFact(text); text = "" }) {
                 Icon(Icons.Filled.Add, contentDescription = "Añadir", tint = FireColors.VioletBright)

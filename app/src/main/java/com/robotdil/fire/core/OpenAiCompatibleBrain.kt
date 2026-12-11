@@ -20,11 +20,12 @@ import java.net.URL
 class OpenAiCompatibleBrain(
     private val baseUrl: String,
     private val apiKey: String,
-    private val model: String
+    private val model: String,
+    private val label: String = "API compatible"
 ) : BrainProvider {
 
     override val id = "openai"
-    override val displayName = "API compatible con OpenAI ($model)"
+    override val displayName = "$label ($model)"
     override val isDemo = false
 
     override suspend fun reply(req: BrainRequest): BrainReply = withContext(Dispatchers.IO) {
@@ -59,6 +60,8 @@ class OpenAiCompatibleBrain(
             .put("model", model)
             .put("messages", messages)
             .put("stream", false)
+            .put("max_tokens", 260)
+            .put("temperature", 0.7)
             .toString()
 
         val conn = URL(endpoint).openConnection() as HttpURLConnection
@@ -74,7 +77,26 @@ class OpenAiCompatibleBrain(
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("HTTP $code")
+            if (code !in 200..299) {
+                val detail = try {
+                    val j = JSONObject(text)
+                    val err = j.opt("error") ?: (if (j.length() > 0) null else null)
+                    when (err) {
+                        is JSONObject -> err.optString("message")
+                        is String -> err
+                        else -> ""
+                    }
+                } catch (e: Exception) {
+                    ""
+                }
+                val hint = when (code) {
+                    401, 403 -> "revisa la clave API"
+                    404 -> "revisa el nombre del modelo"
+                    429 -> "límite de uso alcanzado, espera un momento"
+                    else -> ""
+                }
+                throw IOException("HTTP $code" + (if (hint.isNotEmpty()) " ($hint)" else "") + (if (detail.isNotBlank()) ": ${detail.take(140)}" else ""))
+            }
 
             val content = JSONObject(text)
                 .getJSONArray("choices").getJSONObject(0)

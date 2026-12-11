@@ -5,7 +5,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 data class SettingsData(
-    // Sensores
+    // Aspecto y oído
+    val style: String = "ORB",
+    val handsFree: Boolean = true,
+    val nameTrained: Boolean = false,
+    val wakeAliases: String = "",
+    // Sensores (solo se notan en Cara y Robot)
     val sensorsEnabled: Boolean = true,
     val sensitivity: Float = 1f,
     val tiltBaseX: Float = 0f,
@@ -17,19 +22,20 @@ data class SettingsData(
     val voiceName: String = "",
     val speechRate: Float = 1f,
     val speechPitch: Float = 1f,
-    // Manos libres y aspecto
-    val handsFree: Boolean = true,
-    val faceOnly: Boolean = true,
-    val wakeAliases: String = "",
+    val naturalVoice: Boolean = true,
+    val ttsModel: String = "gemini-3.8-flash-tts",
+    val ttsVoice: String = "Charon",
     // Comportamiento
-    val proactive: Boolean = true,
-    val autoSleepSeconds: Int = 120,
+    val proactive: Boolean = false,
+    val autoSleepSeconds: Int = 0,
     val keepScreenOn: Boolean = true,
-    // Cerebro
+    // Cerebro: demo | gemini | groq | openai (URL propia)
     val brainId: String = "demo",
+    val geminiKey: String = "",
+    val geminiModel: String = "gemini-3.8-flash",
     val apiUrl: String = "http://192.168.1.10:11434/v1",
     val apiKey: String = "",
-    val apiModel: String = "llama3.2"
+    val apiModel: String = "llama-3.3-70b-versatile"
 )
 
 class FireSettings(context: Context) {
@@ -46,6 +52,10 @@ class FireSettings(context: Context) {
     private fun load(): SettingsData {
         val d = SettingsData()
         return SettingsData(
+            style = prefs.getString("style", d.style) ?: d.style,
+            handsFree = prefs.getBoolean("handsFree", d.handsFree),
+            nameTrained = prefs.getBoolean("nameTrained", d.nameTrained),
+            wakeAliases = prefs.getString("wakeAliases", d.wakeAliases) ?: d.wakeAliases,
             sensorsEnabled = prefs.getBoolean("sensorsEnabled", d.sensorsEnabled),
             sensitivity = prefs.getFloat("sensitivity", d.sensitivity),
             tiltBaseX = prefs.getFloat("tiltBaseX", d.tiltBaseX),
@@ -56,13 +66,15 @@ class FireSettings(context: Context) {
             voiceName = prefs.getString("voiceName", d.voiceName) ?: d.voiceName,
             speechRate = prefs.getFloat("speechRate", d.speechRate),
             speechPitch = prefs.getFloat("speechPitch", d.speechPitch),
-            handsFree = prefs.getBoolean("handsFree", d.handsFree),
-            faceOnly = prefs.getBoolean("faceOnly", d.faceOnly),
-            wakeAliases = prefs.getString("wakeAliases", d.wakeAliases) ?: d.wakeAliases,
+            naturalVoice = prefs.getBoolean("naturalVoice", d.naturalVoice),
+            ttsModel = prefs.getString("ttsModel", d.ttsModel) ?: d.ttsModel,
+            ttsVoice = prefs.getString("ttsVoice", d.ttsVoice) ?: d.ttsVoice,
             proactive = prefs.getBoolean("proactive", d.proactive),
             autoSleepSeconds = prefs.getInt("autoSleepSeconds", d.autoSleepSeconds),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
             brainId = prefs.getString("brainId", d.brainId) ?: d.brainId,
+            geminiKey = prefs.getString("geminiKey", d.geminiKey) ?: d.geminiKey,
+            geminiModel = prefs.getString("geminiModel", d.geminiModel) ?: d.geminiModel,
             apiUrl = prefs.getString("apiUrl", d.apiUrl) ?: d.apiUrl,
             apiKey = prefs.getString("apiKey", d.apiKey) ?: d.apiKey,
             apiModel = prefs.getString("apiModel", d.apiModel) ?: d.apiModel
@@ -71,6 +83,10 @@ class FireSettings(context: Context) {
 
     private fun save(s: SettingsData) {
         prefs.edit()
+            .putString("style", s.style)
+            .putBoolean("handsFree", s.handsFree)
+            .putBoolean("nameTrained", s.nameTrained)
+            .putString("wakeAliases", s.wakeAliases)
             .putBoolean("sensorsEnabled", s.sensorsEnabled)
             .putFloat("sensitivity", s.sensitivity)
             .putFloat("tiltBaseX", s.tiltBaseX)
@@ -81,13 +97,15 @@ class FireSettings(context: Context) {
             .putString("voiceName", s.voiceName)
             .putFloat("speechRate", s.speechRate)
             .putFloat("speechPitch", s.speechPitch)
-            .putBoolean("handsFree", s.handsFree)
-            .putBoolean("faceOnly", s.faceOnly)
-            .putString("wakeAliases", s.wakeAliases)
+            .putBoolean("naturalVoice", s.naturalVoice)
+            .putString("ttsModel", s.ttsModel)
+            .putString("ttsVoice", s.ttsVoice)
             .putBoolean("proactive", s.proactive)
             .putInt("autoSleepSeconds", s.autoSleepSeconds)
             .putBoolean("keepScreenOn", s.keepScreenOn)
             .putString("brainId", s.brainId)
+            .putString("geminiKey", s.geminiKey)
+            .putString("geminiModel", s.geminiModel)
             .putString("apiUrl", s.apiUrl)
             .putString("apiKey", s.apiKey)
             .putString("apiModel", s.apiModel)

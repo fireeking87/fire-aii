@@ -15,7 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
 /**
- * Servicio en primer plano que mantiene el «oído» de Fire abierto con la app cerrada.
+ * Servicio en primer plano que mantiene el «oído» de AUREX abierto con la app cerrada.
  * Android obliga a mostrar una notificación fija mientras el micrófono está en uso: es la garantía
  * de que siempre sabes cuándo Fire está escuchando. Se detiene desde la notificación o desde Configuración.
  */
@@ -74,8 +74,8 @@ class FireListenService : Service() {
 
     private fun createChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = NotificationChannel(CHANNEL, "Fire escuchando", NotificationManager.IMPORTANCE_LOW)
-        ch.description = "Aviso permanente mientras Fire tiene el micrófono abierto"
+        val ch = NotificationChannel(CHANNEL, "AUREX escuchando", NotificationManager.IMPORTANCE_LOW)
+        ch.description = "Aviso permanente mientras AUREX tiene el micrófono abierto"
         nm.createNotificationChannel(ch)
     }
 
@@ -92,8 +92,8 @@ class FireListenService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_fire)
-            .setContentTitle("Fire te está escuchando")
-            .setContentText("Di «Fire» para hablarle. El oído funciona sin internet, dentro de tu teléfono.")
+            .setContentTitle("AUREX te está escuchando")
+            .setContentText("Di «Aurex» para hablarle. El oído funciona sin internet, dentro del teléfono.")
             .setContentIntent(open)
             .addAction(0, "Dejar de escuchar", stop)
             .setOngoing(true)

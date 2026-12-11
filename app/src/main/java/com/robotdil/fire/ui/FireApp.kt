@@ -50,10 +50,6 @@ fun FireApp(vm: FireViewModel) {
 
     BackHandler(enabled = screen != Screen.MAIN) { screen = Screen.MAIN }
 
-    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) vm.onMicPressed()
-        else vm.showNotice("Sin el permiso del micrófono no puedo escucharte. Puedes activarlo en los ajustes de Android o escribirme en Conversaciones.")
-    }
     // Manos libres: pide micrófono (y notificaciones, que Android exige para el aviso fijo) y arranca el servicio.
     val handsFreePermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -61,7 +57,7 @@ fun FireApp(vm: FireViewModel) {
             vm.ensureHandsFreeService()
         } else {
             vm.updateSettings { s -> s.copy(handsFree = false) }
-            vm.showNotice("Sin el permiso del micrófono no puedo escuchar «Fire». Puedes activarlo después en Configuración > Manos libres.")
+            vm.showNotice("Sin el permiso del micrófono no puedo escuchar «Aurex». Puedes activarlo después en Ajustes.")
         }
     }
     LaunchedEffect(settings.handsFree) {
@@ -82,13 +78,8 @@ fun FireApp(vm: FireViewModel) {
         }
     }
 
-    val onMic = {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (granted) vm.onMicPressed() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
     when (screen) {
-        Screen.MAIN -> MainScreen(vm, onNavigate = { screen = it }, onMic = onMic)
+        Screen.MAIN -> MainScreen(vm, onNavigate = { screen = it })
         Screen.CHAT -> ChatScreen(vm, onBack = { screen = Screen.MAIN })
         Screen.MEMORY -> MemoryScreen(vm, onBack = { screen = Screen.MAIN })
         Screen.SETTINGS -> SettingsScreen(vm, onBack = { screen = Screen.MAIN })

@@ -22,13 +22,31 @@ class FireCore(
     fun activeBrain(): BrainProvider {
         val s = settings()
         return when (s.brainId) {
-            "openai" -> OpenAiCompatibleBrain(s.apiUrl, s.apiKey, s.apiModel)
+            "gemini" -> OpenAiCompatibleBrain(
+                "https://generativelanguage.googleapis.com/v1beta/openai/", s.geminiKey, s.geminiModel, "Gemini"
+            )
+            "groq" -> OpenAiCompatibleBrain("https://api.groq.com/openai/v1", s.apiKey, s.apiModel, "Groq")
+            "openai" -> OpenAiCompatibleBrain(s.apiUrl, s.apiKey, s.apiModel, "API propia")
             else -> demo
         }
     }
 
+    /** Prueba rápida del cerebro configurado: devuelve la respuesta o el error tal cual. */
+    suspend fun test(): String = try {
+        val b = activeBrain()
+        if (b.isDemo) "No hay ningún modelo seleccionado."
+        else "${b.displayName}: " + b.reply(
+            BrainRequest("Responde solo: funciono.", emptyList(), FirePersonality.systemPrompt, emptyList(), emptyList())
+        ).text
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        "Falló: ${e.message ?: e.javaClass.simpleName}"
+    }
+
     suspend fun process(userText: String): BrainReply {
         handleCommand(userText)?.let { return it }
+        Basics.answer(userText)?.let { return BrainReply(it) }
 
         val req = BrainRequest(
             userText = userText,
@@ -42,12 +60,7 @@ class FireCore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val fallback = demo.reply(req)
-            BrainReply(
-                "No pude usar el modelo configurado (${e.message ?: e.javaClass.simpleName}). " +
-                    "Respondo en modo demo: ${fallback.text}",
-                Emotion.SAD
-            )
+            BrainReply("No pude usar el modelo: ${e.message ?: e.javaClass.simpleName}.")
         }
     }
 
@@ -58,9 +71,33 @@ class FireCore(
     private val reForget = Regex("^\\s*(?:fire[,:]?\\s*)?olvida que\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reResearch = Regex("^\\s*(?:fire[,:]?\\s*)?(?:investiga|busca información sobre)\\s+(.+)$", RegexOption.IGNORE_CASE)
 
+    private val reLive = Regex("^\\s*vivo en\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val reFrom = Regex("^\\s*soy de\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val reAge = Regex("^\\s*tengo\\s+(\\d{1,3})\\s+anos?\\s*$", RegexOption.IGNORE_CASE)
+
     private suspend fun handleCommand(text: String): BrainReply? {
         val t = text.trim()
         val n = normalizeText(t)
+
+        reLive.find(t)?.let {
+            val v = it.groupValues[1].trim().trimEnd('.', '!')
+            memory.forgetMatching("vive en"); memory.remember("El usuario vive en $v")
+            return BrainReply("Anotado: vives en $v.")
+        }
+        reFrom.find(t)?.let {
+            val v = it.groupValues[1].trim().trimEnd('.', '!')
+            memory.forgetMatching("es de "); memory.remember("El usuario es de $v")
+            return BrainReply("Anotado: eres de $v.")
+        }
+        reAge.find(normalizeText(t))?.let {
+            memory.forgetMatching("usuario tiene"); memory.remember("El usuario tiene ${it.groupValues[1]} años")
+            return BrainReply("Anotado: tienes ${it.groupValues[1]} años.")
+        }
+        if (n.contains("quien soy") || n.contains("sabes quien soy")) {
+            val facts = memory.facts()
+            return if (facts.isEmpty()) BrainReply("Aún no sé nada de ti. Dime «me llamo…» y lo que quieras que recuerde.")
+            else BrainReply("Esto es lo que sé de ti: " + facts.joinToString("; ") { it.text.removePrefix("El usuario ") } + ".")
+        }
 
         reRemember.find(t)?.let {
             val fact = it.groupValues[1].trim().trimEnd('.', '!')
@@ -71,7 +108,7 @@ class FireCore(
             val name = it.groupValues[1].trim().trimEnd('.', '!')
             memory.forgetMatching("se llama")
             memory.remember("El usuario se llama $name")
-            return BrainReply("¡Mucho gusto, $name! Lo recordaré.", Emotion.HAPPY)
+            return BrainReply("Mucho gusto, $name. Lo recordaré.")
         }
         reLearn.find(t)?.let {
             val content = it.groupValues[1].trim().trimEnd('.', '!')

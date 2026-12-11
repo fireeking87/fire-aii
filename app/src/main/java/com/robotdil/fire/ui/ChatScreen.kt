@@ -60,7 +60,7 @@ fun ChatScreen(vm: FireViewModel, onBack: () -> Unit) {
                     .padding(10.dp)
             ) {
                 Text(
-                    if (brain.isDemo) "MODO DEMO: respondo con reglas simples, no con inteligencia artificial."
+                    if (brain.isDemo) "Sin modelo conectado: solo hora, fecha, cuentas y memoria. Conecta uno en Ajustes."
                     else "Cerebro: ${brain.displayName}",
                     color = FireColors.Lavender,
                     fontSize = 13.sp
@@ -108,7 +108,7 @@ fun ChatScreen(vm: FireViewModel, onBack: () -> Unit) {
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Escribe a Fire...") },
+                    placeholder = { Text("Escribe a AUREX...") },
                     maxLines = 3
                 )
                 IconButton(onClick = {
@@ -120,7 +120,7 @@ fun ChatScreen(vm: FireViewModel, onBack: () -> Unit) {
             }
             if (settings.speakReplies) {
                 Text(
-                    "Fire responde en voz alta (se puede cambiar en Configuración > Voz).",
+                    "AUREX responde en voz alta (se puede cambiar en Configuración > Voz).",
                     color = FireColors.Muted,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
