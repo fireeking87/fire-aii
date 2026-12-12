@@ -516,9 +516,15 @@ class FireViewModel(private val app: Application) {
     private fun speak(text: String): Boolean {
         val s = settingsStore.state.value
         pendingSpeech = text
-        if (s.naturalVoice && s.geminiKey.isNotBlank() && SystemClock.elapsedRealtime() >= naturalBlockedUntil) {
-            natural.speak(text, s.geminiKey.trim(), s.ttsModel.trim(), s.ttsVoice.trim())
-            return true
+        if (s.naturalVoice && SystemClock.elapsedRealtime() >= naturalBlockedUntil) {
+            if (s.voiceProvider == "eleven" && s.elevenKey.isNotBlank() && s.elevenVoiceId.isNotBlank()) {
+                natural.speak(text, s.elevenKey, s.elevenModel.trim(), s.elevenVoiceId.trim(), eleven = true)
+                return true
+            }
+            if (s.voiceProvider != "eleven" && s.geminiKey.isNotBlank()) {
+                natural.speak(text, s.geminiKey.trim(), s.ttsModel.trim(), s.ttsVoice.trim())
+                return true
+            }
         }
         return systemSpeak(text)
     }

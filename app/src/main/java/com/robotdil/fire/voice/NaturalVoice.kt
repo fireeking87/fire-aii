@@ -37,7 +37,7 @@ class NaturalVoice(private val cb: Callbacks) {
     @Volatile private var track: AudioTrack? = null
     private val end = Chunk(ByteArray(0), 0)
 
-    fun speak(text: String, key: String, model: String, voice: String) {
+    fun speak(text: String, key: String, model: String, voice: String, eleven: Boolean = false) {
         val gen = ++generation
         releaseTrack()
         val parts = groupForRequests(text)
@@ -52,7 +52,7 @@ class NaturalVoice(private val cb: Callbacks) {
             for (p in parts) {
                 if (gen != generation) return@Thread
                 try {
-                    queue.put(fetch(p, key, model, voice))
+                    queue.put(if (eleven) fetchEleven(p, key, model, voice) else fetch(p, key, model, voice))
                 } catch (e: Exception) {
                     failure = e.message ?: e.javaClass.simpleName
                     break
@@ -186,6 +186,39 @@ class NaturalVoice(private val cb: Callbacks) {
             if (code !in 200..299) throw IOException("HTTP $code ${errorMessage(raw)}".trim())
             val b64 = findAudio(JSONObject(raw)) ?: throw IOException("la respuesta no trajo audio")
             return decode(Base64.decode(b64, Base64.DEFAULT))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** ElevenLabs: voz propia (voice_id). Pide PCM crudo de 16 bits a 24 kHz. */
+    private fun fetchEleven(text: String, key: String, model: String, voiceId: String): Chunk {
+        val body = JSONObject().put("text", text).put("model_id", model.ifBlank { "eleven_multilingual_v2" }).toString()
+        val conn = URL(
+            "https://api.elevenlabs.io/v1/text-to-speech/${voiceId.trim()}?output_format=pcm_24000"
+        ).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 30_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("xi-api-key", key.trim())
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val raw = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                val msg = try {
+                    val d = JSONObject(raw).opt("detail")
+                    if (d is JSONObject) d.optString("message") else d?.toString().orEmpty()
+                } catch (e: Exception) {
+                    raw
+                }
+                throw IOException("ElevenLabs HTTP $code ${msg.take(140)}".trim())
+            }
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) throw IOException("ElevenLabs no devolvió audio")
+            return Chunk(bytes, 24000)
         } finally {
             conn.disconnect()
         }

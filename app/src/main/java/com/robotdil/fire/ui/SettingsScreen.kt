@@ -131,14 +131,30 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
 
             Section("Voz")
             SwitchRow("Responder en voz alta", s.speakReplies) { v -> vm.updateSettings { it.copy(speakReplies = v) } }
-            SwitchRow("Voz natural (Gemini, requiere internet)", s.naturalVoice) { v -> vm.updateSettings { it.copy(naturalVoice = v) } }
+            SwitchRow("Voz natural (requiere internet)", s.naturalVoice) { v -> vm.updateSettings { it.copy(naturalVoice = v) } }
             if (s.naturalVoice) {
-                if (s.brainId != "gemini") {
-                    Field("Clave de Gemini (para la voz)", s.geminiKey, secret = true) { v -> vm.updateSettings { it.copy(geminiKey = v.trim()) } }
+                Row {
+                    OutlinedButton(onClick = { vm.updateSettings { it.copy(voiceProvider = "gemini") } }) {
+                        Text((if (s.voiceProvider != "eleven") "● " else "") + "Gemini")
+                    }
+                    Spacer(Modifier.padding(4.dp))
+                    OutlinedButton(onClick = { vm.updateSettings { it.copy(voiceProvider = "eleven") } }) {
+                        Text((if (s.voiceProvider == "eleven") "● " else "") + "ElevenLabs (mi voz)")
+                    }
                 }
-                Field("Voz (ej. Charon, Orus, Puck)", s.ttsVoice) { v -> vm.updateSettings { it.copy(ttsVoice = v.trim()) } }
-                Field("Modelo de voz", s.ttsModel) { v -> vm.updateSettings { it.copy(ttsModel = v.trim()) } }
-                Note("Si falla o no hay clave, usa la voz del teléfono. No está probada contra el servicio real.")
+                if (s.voiceProvider == "eleven") {
+                    Field("Clave de ElevenLabs", s.elevenKey, secret = true) { v -> vm.updateSettings { it.copy(elevenKey = v.trim()) } }
+                    Field("ID de mi voz (Voice ID)", s.elevenVoiceId) { v -> vm.updateSettings { it.copy(elevenVoiceId = v.trim()) } }
+                    Field("Modelo", s.elevenModel) { v -> vm.updateSettings { it.copy(elevenModel = v.trim()) } }
+                    Note("Clave: elevenlabs.io > tu perfil > API Keys. Voice ID: Voices > tu voz > ID. Si falla, usa la voz del teléfono.")
+                } else {
+                    if (s.brainId != "gemini") {
+                        Field("Clave de Gemini (para la voz)", s.geminiKey, secret = true) { v -> vm.updateSettings { it.copy(geminiKey = v.trim()) } }
+                    }
+                    Field("Voz (ej. Charon, Orus, Puck)", s.ttsVoice) { v -> vm.updateSettings { it.copy(ttsVoice = v.trim()) } }
+                    Field("Modelo de voz", s.ttsModel) { v -> vm.updateSettings { it.copy(ttsModel = v.trim()) } }
+                    Note("Si falla o no hay clave, usa la voz del teléfono.")
+                }
             }
             OutlinedButton(onClick = { voiceDialog = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Voz del teléfono: " + vm.currentVoiceDescription())

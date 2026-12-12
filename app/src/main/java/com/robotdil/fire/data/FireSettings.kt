@@ -25,6 +25,11 @@ data class SettingsData(
     val naturalVoice: Boolean = true,
     val ttsModel: String = "gemini-3.8-flash-tts",
     val ttsVoice: String = "Charon",
+    // Voz natural: gemini | eleven (voz propia de ElevenLabs)
+    val voiceProvider: String = "gemini",
+    val elevenKey: String = "",
+    val elevenVoiceId: String = "",
+    val elevenModel: String = "eleven_multilingual_v2",
     // Comportamiento
     val proactive: Boolean = false,
     val autoSleepSeconds: Int = 0,
@@ -70,6 +75,10 @@ class FireSettings(context: Context) {
             naturalVoice = prefs.getBoolean("naturalVoice", d.naturalVoice),
             ttsModel = prefs.getString("ttsModel", d.ttsModel) ?: d.ttsModel,
             ttsVoice = prefs.getString("ttsVoice", d.ttsVoice) ?: d.ttsVoice,
+            voiceProvider = prefs.getString("voiceProvider", d.voiceProvider) ?: d.voiceProvider,
+            elevenKey = prefs.getString("elevenKey", d.elevenKey) ?: d.elevenKey,
+            elevenVoiceId = prefs.getString("elevenVoiceId", d.elevenVoiceId) ?: d.elevenVoiceId,
+            elevenModel = prefs.getString("elevenModel", d.elevenModel) ?: d.elevenModel,
             proactive = prefs.getBoolean("proactive", d.proactive),
             autoSleepSeconds = prefs.getInt("autoSleepSeconds", d.autoSleepSeconds),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
@@ -102,6 +111,10 @@ class FireSettings(context: Context) {
             .putBoolean("naturalVoice", s.naturalVoice)
             .putString("ttsModel", s.ttsModel)
             .putString("ttsVoice", s.ttsVoice)
+            .putString("voiceProvider", s.voiceProvider)
+            .putString("elevenKey", s.elevenKey)
+            .putString("elevenVoiceId", s.elevenVoiceId)
+            .putString("elevenModel", s.elevenModel)
             .putBoolean("proactive", s.proactive)
             .putInt("autoSleepSeconds", s.autoSleepSeconds)
             .putBoolean("keepScreenOn", s.keepScreenOn)
