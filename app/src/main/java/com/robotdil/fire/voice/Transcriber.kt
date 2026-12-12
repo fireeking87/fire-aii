@@ -16,7 +16,7 @@ import java.net.URL
  */
 object Transcriber {
 
-    suspend fun transcribe(pcm: ByteArray, key: String, model: String): String = withContext(Dispatchers.IO) {
+    suspend fun transcribe(pcm: ByteArray, key: String, model: String, vocab: String = ""): String = withContext(Dispatchers.IO) {
         val b64 = Base64.encodeToString(wav(pcm), Base64.NO_WRAP)
         val content = JSONArray()
             .put(
@@ -24,6 +24,7 @@ object Transcriber {
                     "text",
                     "Transcribe literalmente este audio en español (puede haber palabras en inglés o nombres de tecnología). " +
                         "El usuario habla con un asistente llamado Aurex: si dice su nombre, escríbelo «Aurex». " +
+                        "Escribe exactamente lo que se dijo, sin corregir ni reemplazar palabras por otras parecidas. Vocabulario posible: $vocab. " +
                         "Responde SOLO con la transcripción, sin comillas ni comentarios. Si no hay voz clara, responde vacío."
                 )
             )
@@ -47,6 +48,37 @@ object Transcriber {
             val raw = c.inputStream.bufferedReader().use { it.readText() }
             JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content").trim()
                 .trim('"', '«', '»')
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Whisper en Groq: fiel a lo dicho, con vocabulario como pista (nombres de artistas, marcas). */
+    suspend fun whisper(pcm: ByteArray, key: String, vocab: String): String = withContext(Dispatchers.IO) {
+        val boundary = "----aurex" + System.nanoTime()
+        val out = java.io.ByteArrayOutputStream()
+        fun field(n: String, v: String) {
+            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$n\"\r\n\r\n$v\r\n".toByteArray())
+        }
+        field("model", "whisper-large-v3-turbo")
+        field("language", "es")
+        field("response_format", "text")
+        field("temperature", "0")
+        field("prompt", "Aurex, " + vocab)
+        out.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+        out.write(wav(pcm))
+        out.write("\r\n--$boundary--\r\n".toByteArray())
+        val c = URL("https://api.groq.com/openai/v1/audio/transcriptions").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 3000
+            c.readTimeout = 3500
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            c.setRequestProperty("Authorization", "Bearer ${key.trim()}")
+            c.outputStream.use { it.write(out.toByteArray()) }
+            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+            c.inputStream.bufferedReader().use { it.readText() }.trim()
         } finally {
             c.disconnect()
         }

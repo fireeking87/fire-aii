@@ -103,7 +103,9 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
             ) { Text("Ajustes de Android (batería sin restricciones)") }
 
             SwitchRow("Escucha mejorada con internet (más lenta)", s.betterListening) { v -> vm.updateSettings { it.copy(betterListening = v) } }
-            Note("Más preciso pero añade ~1 s de espera: con internet y clave de Gemini, lo que dices a AUREX se transcribe con Gemini (se envía solo el audio de esa frase). Apagado: respuesta más rápida con el reconocimiento del teléfono.")
+            Note("Transcribe lo que dices TAL CUAL (nombres como Duki), sin corregirlo. Usa Whisper de Groq si pones su clave aquí (o si tu cerebro es Groq); si no, Gemini. Se envía solo el audio de esa frase. Añade ~1 s.")
+            Field("Clave de Groq para oír (opcional)", s.groqSttKey, secret = true) { v -> vm.updateSettings { it.copy(groqSttKey = v.trim()) } }
+            Field("Vocabulario (artistas, marcas, nombres)", s.vocabulary) { v -> vm.updateSettings { it.copy(vocabulary = v) } }
 
             Section("Cerebro")
             OutlinedButton(onClick = { brainDialog = true }, modifier = Modifier.fillMaxWidth()) {
@@ -192,9 +194,25 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
             if (!vm.tools.hasCalendarPermission()) {
                 Button(onClick = { calLauncher.launch(android.Manifest.permission.READ_CALENDAR) }) { Text("Conectar calendario") }
             } else Note("Calendario: conectado.")
-            Note("Spotify: «Pon [canción o artista]», «pausa», «siguiente», «anterior». Necesita Spotify instalada y abre su app.")
-            Note("Correo: «Escríbele un correo a…» abre Gmail con el borrador listo; tú lo revisas y lo envías. Alarmas y temporizadores: «ponme una alarma a las 6», «temporizador de 10 minutos».")
-            Note("Aún NO: leer tu bandeja de Gmail ni tus listas de Spotify. Eso exige iniciar sesión con Google y Spotify (claves OAuth) y no está hecho.")
+            Note("Música: «Pon [canción o artista]», «pausa», «siguiente», «anterior». Con Spotify conectado abajo, pone exactamente lo que dices y te dice qué puso.")
+            Note("Alarmas y temporizadores: «ponme una alarma a las 6», «temporizador de 10 minutos». «Escríbele un correo a…» deja el borrador listo en Gmail.")
+
+            Section("Cuentas conectadas")
+            val sv by vm.auth.state.collectAsState()
+            Note("Las claves se escriben solo aquí, nunca en un chat. Guía paso a paso: SERVICIOS.md en el repositorio.")
+            Field("Spotify: Client ID", sv.spotifyId) { v -> vm.auth.setSpotifyId(v) }
+            Note("En el panel de Spotify añade el Redirect URI exacto: http://127.0.0.1:8888/callback")
+            if (sv.spotifyConnected) {
+                Note("Spotify: conectado.")
+                OutlinedButton(onClick = { vm.disconnectService("sp") }) { Text("Desconectar Spotify") }
+            } else Button(onClick = { vm.connectSpotify() }) { Text("Conectar Spotify") }
+            Field("Google: Client ID", sv.googleId) { v -> vm.auth.setGoogleId(v) }
+            Field("Google: Client secret", sv.googleSecret, secret = true) { v -> vm.auth.setGoogleSecret(v) }
+            if (sv.googleConnected) {
+                Note("Gmail: conectado (solo lectura). Pregunta «¿tengo correos nuevos?» o «lee mi último correo».")
+                OutlinedButton(onClick = { vm.disconnectService("g") }) { Text("Desconectar Gmail") }
+            } else Button(onClick = { vm.connectGmail() }) { Text("Conectar Gmail") }
+            if (sv.status.isNotBlank()) Note(sv.status)
 
             Section("Pantalla")
             SwitchRow("Mantener la pantalla encendida", s.keepScreenOn) { v -> vm.updateSettings { it.copy(keepScreenOn = v) } }

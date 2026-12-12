@@ -16,7 +16,9 @@ class FireCore(
     private val research: FireResearch,
     private val settings: () -> SettingsData,
     private val online: () -> Boolean = { true },
-    private val tools: Tools? = null
+    private val tools: Tools? = null,
+    private val spotify: com.robotdil.fire.services.SpotifyService? = null,
+    private val gmail: com.robotdil.fire.services.GmailService? = null
 ) {
     private val demo = DemoBrain()
 
@@ -57,7 +59,7 @@ class FireCore(
     private val notMusic = Regex("^(?:alarma|temporizador|recordatorio|evento|cronometro|reunion|correo|el despertador|un temporizador|una alarma)")
 
     /** Acciones locales rápidas (sin pasar por el modelo): música y calendario. */
-    private fun localAction(t: Tools, text: String): String? {
+    private suspend fun localAction(t: Tools, text: String): String? {
         val n = normalizeText(text).trim().trim('.', '!', '?', ',')
         when (n) {
             "pausa", "pausar", "pausa la musica", "pausa la cancion", "para la musica", "detener la musica", "quita la musica" ->
@@ -72,9 +74,23 @@ class FireCore(
         if (Regex("que tengo (?:para )?(hoy|manana)|tengo algo (hoy|manana)|mi agenda|mi calendario|que eventos tengo|que hay en mi agenda").containsMatchIn(n)) {
             return t.agenda(if (n.contains("manana")) 1 else 0)
         }
+        val sp = spotify?.takeIf { it.connected }
+        if (sp != null && Regex("^(?:que suena|que cancion es esta|que estoy escuchando|como se llama esta cancion)").containsMatchIn(n)) {
+            return sp.nowPlaying()
+        }
+        val gm = gmail
+        if (gm != null) {
+            val off = "Gmail no está conectado, señor. Se conecta en Ajustes."
+            if (Regex("correos? (?:nuevos?|sin leer|pendientes?)|tengo (?:algun )?(?:correo|mail)|mis correos|revisa (?:mi )?(?:correo|bandeja)|bandeja de entrada|que correos tengo").containsMatchIn(n)) {
+                return if (gm.connected) gm.unread() else off
+            }
+            if (Regex("ultimo (?:correo|mail)|lee (?:mi |el )?(?:ultimo )?correo").containsMatchIn(n)) {
+                return if (gm.connected) gm.latest() else off
+            }
+        }
         musicRe.find(n)?.let { m ->
             val q = m.groupValues[1].trim()
-            if (q.isNotEmpty() && !notMusic.containsMatchIn(q)) return t.playMusic(q)
+            if (q.isNotEmpty() && !notMusic.containsMatchIn(q)) return if (sp != null) sp.play(q) else t.playMusic(q)
         }
         return null
     }

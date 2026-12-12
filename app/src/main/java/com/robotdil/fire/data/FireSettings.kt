@@ -36,7 +36,9 @@ data class SettingsData(
     val keepScreenOn: Boolean = true,
     val floatingOrb: Boolean = true,
     val clapWake: Boolean = true,
-    val betterListening: Boolean = false,
+    val betterListening: Boolean = true,
+    val groqSttKey: String = "",
+    val vocabulary: String = "Aurex, Duki, Spotify, Gmail, SeñasSV, LESSA, Linux, Fedora, ESFE Ágape, Robot D.I.L., Fire",
     // Cerebro: demo | gemini | groq | openai (URL propia)
     val brainId: String = "demo",
     val geminiKey: String = "",
@@ -86,7 +88,9 @@ class FireSettings(context: Context) {
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
             floatingOrb = prefs.getBoolean("floatingOrb", d.floatingOrb),
             clapWake = prefs.getBoolean("clapWake", d.clapWake),
-            betterListening = prefs.getBoolean("betterListening2", d.betterListening),
+            betterListening = prefs.getBoolean("betterListening3", d.betterListening),
+            groqSttKey = prefs.getString("groqSttKey", d.groqSttKey) ?: d.groqSttKey,
+            vocabulary = prefs.getString("vocabulary", d.vocabulary) ?: d.vocabulary,
             brainId = prefs.getString("brainId", d.brainId) ?: d.brainId,
             geminiKey = prefs.getString("geminiKey", d.geminiKey) ?: d.geminiKey,
             geminiModel = prefs.getString("geminiModel", d.geminiModel) ?: d.geminiModel,
@@ -124,7 +128,9 @@ class FireSettings(context: Context) {
             .putBoolean("keepScreenOn", s.keepScreenOn)
             .putBoolean("floatingOrb", s.floatingOrb)
             .putBoolean("clapWake", s.clapWake)
-            .putBoolean("betterListening2", s.betterListening)
+            .putBoolean("betterListening3", s.betterListening)
+            .putString("groqSttKey", s.groqSttKey)
+            .putString("vocabulary", s.vocabulary)
             .putString("brainId", s.brainId)
             .putString("geminiKey", s.geminiKey)
             .putString("geminiModel", s.geminiModel)

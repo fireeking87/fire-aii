@@ -69,7 +69,28 @@ class FireViewModel(private val app: Application) {
     private val learning = FireLearning(knowledge)
     private val research = FireResearch(WebResearch())
     val tools = com.robotdil.fire.core.Tools(app)
-    val core = FireCore(memory, knowledge, learning, research, { settingsStore.state.value }, { isOnline() }, tools)
+    val auth = com.robotdil.fire.services.ServiceAuth(app)
+    val spotify = com.robotdil.fire.services.SpotifyService(app, auth)
+    val gmail = com.robotdil.fire.services.GmailService(app, auth)
+    val core = FireCore(memory, knowledge, learning, research, { settingsStore.state.value }, { isOnline() }, tools, spotify, gmail)
+
+    fun connectSpotify() {
+        auth.status("Abriendo Spotify… acepta el permiso en el navegador.")
+        viewModelScope.launch {
+            val r = spotify.connect()
+            auth.refreshFlags(); auth.status(r); showNotice(r)
+        }
+    }
+
+    fun connectGmail() {
+        auth.status("Abriendo Google… acepta el permiso en el navegador.")
+        viewModelScope.launch {
+            val r = gmail.connect()
+            auth.refreshFlags(); auth.status(r); showNotice(r)
+        }
+    }
+
+    fun disconnectService(prefix: String) { auth.disconnect(prefix); auth.status("Desconectado.") }
 
     /** true si el teléfono tiene internet que funciona ahora mismo. */
     fun isOnline(): Boolean = try {
@@ -302,11 +323,16 @@ class FireViewModel(private val app: Application) {
         }
         // Con internet, la frase dirigida a AUREX se transcribe mejor con Gemini; si tarda o falla, vale el texto local.
         val s = settingsStore.state.value
-        if (pcm != null && pcm.size >= 8000 && s.betterListening && s.geminiKey.isNotBlank() && isOnline()) {
+        val groqKey = s.groqSttKey.ifBlank { if (s.brainId == "groq") s.apiKey else "" }
+        val canStt = groqKey.isNotBlank() || s.geminiKey.isNotBlank()
+        if (pcm != null && pcm.size >= 8000 && s.betterListening && canStt && isOnline()) {
             sttJob?.cancel()
             sttJob = viewModelScope.launch {
                 val better = try {
-                    withTimeoutOrNull(2600) { Transcriber.transcribe(pcm, s.geminiKey, s.geminiModel) }
+                    withTimeoutOrNull(3200) {
+                        if (groqKey.isNotBlank()) Transcriber.whisper(pcm, groqKey, s.vocabulary)
+                        else Transcriber.transcribe(pcm, s.geminiKey, s.geminiModel, s.vocabulary)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

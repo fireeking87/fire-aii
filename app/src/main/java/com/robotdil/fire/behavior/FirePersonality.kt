@@ -38,7 +38,8 @@ object FirePersonality {
             "[ALARMA: HH:mm | etiqueta] (24 h), [TEMPORIZADOR: segundos | etiqueta], " +
             "[EVENTO: título | AAAA-MM-DDTHH:mm | minutos] (queda preparado para que el usuario lo guarde), " +
             "[CORREO: destinatario o vacío | asunto | cuerpo] (queda como borrador para que el usuario lo envíe). " +
-            "No puedes leer su Gmail ni listas de Spotify todavía; no tienes cámara. Música y agenda las resuelve otra parte."
+            "No tienes cámara. Música, agenda y correo (Gmail) las resuelve otra parte. " +
+            "Respeta LITERALMENTE lo que el usuario dijo: nombres de artistas, canciones y marcas no se «corrigen» ni se cambian por palabras parecidas; si algo suena raro, úsalo tal cual."
 
     /** Personalidad + perfil de Luis (siempre incluido). */
     val systemPrompt: String get() = basePrompt + "\n\nAhora es " +
