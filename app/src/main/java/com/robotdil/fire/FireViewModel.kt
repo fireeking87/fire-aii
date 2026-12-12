@@ -96,6 +96,9 @@ class FireViewModel(private val app: Application) {
     /** Resultado de la última prueba de cerebro / voz (se muestra en Ajustes). */
     val testResult = MutableStateFlow("")
 
+    /** Último error de la voz natural (se muestra en Ajustes > Voz para poder leerlo con calma). */
+    val voiceError = MutableStateFlow("")
+
     // ---- Voz ----
     private var pendingSpeech = ""
     private var naturalBlockedUntil = 0L
@@ -120,6 +123,7 @@ class FireViewModel(private val app: Application) {
         override fun onFail(message: String) {
             naturalBlockedUntil = SystemClock.elapsedRealtime() + 90_000
             showNotice("Voz natural no disponible ($message). Uso la voz del teléfono.")
+            voiceError.value = message
             if (!systemSpeak(pendingSpeech)) speechDone(force = true)
         }
     })
@@ -599,6 +603,8 @@ class FireViewModel(private val app: Application) {
     fun currentVoiceDescription(): String = voice.describeCurrentVoice(settingsStore.state.value.voiceName)
 
     fun testVoice() {
+        voiceError.value = ""
+        naturalBlockedUntil = 0L
         val ok = speak("Hola, soy Aurex. Así sueno con esta voz.")
         if (!ok) showNotice("No hay una voz en español disponible. Instálala en Ajustes de Android > Texto a voz.")
     }

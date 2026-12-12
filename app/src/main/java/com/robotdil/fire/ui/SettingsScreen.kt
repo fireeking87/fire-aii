@@ -65,6 +65,7 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
     val ui by vm.ui.collectAsState()
     val heard by vm.heard.collectAsState()
     val testResult by vm.testResult.collectAsState()
+    val voiceError by vm.voiceError.collectAsState()
     val context = LocalContext.current
     var brainDialog by remember { mutableStateOf(false) }
     var voiceDialog by remember { mutableStateOf(false) }
@@ -160,6 +161,7 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
                 Text("Voz del teléfono: " + vm.currentVoiceDescription())
             }
             Button(onClick = { vm.testVoice() }, modifier = Modifier.padding(top = 4.dp)) { Text("Probar voz") }
+            if (voiceError.isNotEmpty()) Note("Error de la voz natural: $voiceError")
 
             Section("Orbe flotante")
             SwitchRow("Mostrar el orbe sobre otras apps", s.floatingOrb) { v -> vm.updateSettings { it.copy(floatingOrb = v) } }
