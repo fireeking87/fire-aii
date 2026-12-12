@@ -89,7 +89,7 @@ fun FireOrb(
 
     Canvas(modifier.pointerInput(Unit) { detectTapGestures(onTap = { tapCb() }) }) {
         val c = Offset(size.width / 2f, size.height / 2f)
-        val r = min(size.width, size.height) * 0.36f
+        val r = min(size.width, size.height) * 0.30f
         val a = intensity
         val b = sin(breath * 2f * PI.toFloat())
         val scale = 1f + 0.03f * b + 0.12f * pulse.value

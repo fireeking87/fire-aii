@@ -1,6 +1,7 @@
 package com.robotdil.fire.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
@@ -22,37 +23,29 @@ class WebResearch : ResearchSource {
     private data class Hit(val title: String, val snippet: String, val url: String)
 
     override suspend fun research(query: String): ResearchResult = withContext(Dispatchers.IO) {
+        val errors = ArrayList<String>()
+        // DuckDuckGo y Wikipedia a la vez: la búsqueda tarda lo que tarde la más lenta (máx. ~3 s).
+        val ddg = async { try { duck(query).take(3) } catch (e: Exception) { errors.add("DuckDuckGo: ${e.message}"); emptyList() } }
+        val wk = async { try { wiki(query) } catch (e: Exception) { errors.add("Wikipedia: ${e.message}"); null } }
         val lines = ArrayList<String>()
         val sources = ArrayList<String>()
-        val errors = ArrayList<String>()
-
-        try {
-            for (h in duck(query).take(4)) {
-                lines.add("- ${h.title}: ${h.snippet} (fuente: ${host(h.url)})")
-                sources.add(h.url)
-            }
-        } catch (e: Exception) {
-            errors.add("DuckDuckGo: ${e.message ?: e.javaClass.simpleName}")
+        for (h in ddg.await()) {
+            lines.add("- ${h.title}: ${h.snippet} (fuente: ${host(h.url)})")
+            sources.add(h.url)
         }
-        try {
-            wiki(query)?.let { (title, extract) ->
-                lines.add("- Wikipedia, «$title»: $extract (fuente: es.wikipedia.org)")
-                sources.add("https://es.wikipedia.org/wiki/" + URLEncoder.encode(title.replace(' ', '_'), "UTF-8"))
-            }
-        } catch (e: Exception) {
-            errors.add("Wikipedia: ${e.message ?: e.javaClass.simpleName}")
+        wk.await()?.let { (title, extract) ->
+            lines.add("- Wikipedia, «$title»: ${extract.take(400)} (fuente: es.wikipedia.org)")
+            sources.add("https://es.wikipedia.org/wiki/" + URLEncoder.encode(title.replace(' ', '_'), "UTF-8"))
         }
-        if (lines.isEmpty()) {
-            throw IOException(if (errors.isNotEmpty()) errors.joinToString("; ") else "sin resultados")
-        }
+        if (lines.isEmpty()) throw IOException(if (errors.isNotEmpty()) errors.joinToString("; ") else "sin resultados")
         ResearchResult(lines.joinToString("\n"), sources)
     }
 
     private fun open(url: String, post: String? = null): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
-            c.connectTimeout = 8000
-            c.readTimeout = 10000
+            c.connectTimeout = 2500
+            c.readTimeout = 3000
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) AUREX/1.3")
             c.setRequestProperty("Accept-Language", "es")
             if (post != null) {
@@ -86,7 +79,7 @@ class WebResearch : ResearchSource {
     private fun wiki(q: String): Pair<String, String>? {
         val url = "https://es.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
             URLEncoder.encode(q, "UTF-8") +
-            "&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exchars=600&redirects=1&format=json"
+            "&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exchars=450&redirects=1&format=json"
         val pages = JSONObject(open(url)).optJSONObject("query")?.optJSONObject("pages") ?: return null
         val key = pages.keys().asSequence().firstOrNull() ?: return null
         val p = pages.getJSONObject(key)

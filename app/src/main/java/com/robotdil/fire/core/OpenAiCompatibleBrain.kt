@@ -41,7 +41,7 @@ class OpenAiCompatibleBrain(
             }
             if (req.web.isNotBlank()) {
                 append("\nResultados de una búsqueda en internet que acabas de hacer. Responde con ellos, menciona la fuente ")
-                append("y no inventes más allá de lo que dicen:\n").append(req.web).append('\n')
+                append("y no inventes más allá de lo que dicen. Ya buscaste: NO escribas [BUSCAR], responde ya con los datos:\n").append(req.web).append('\n')
             }
             if (req.knowledge.isNotEmpty()) {
                 append("\nConocimientos de tu biblioteca relevantes (úsalos solo si ayudan):\n")
@@ -64,7 +64,7 @@ class OpenAiCompatibleBrain(
             .put("model", model)
             .put("messages", messages)
             .put("stream", false)
-            .put("max_tokens", 260)
+            .put("max_tokens", 150)
             .put("temperature", 0.7)
             .toString()
 

@@ -176,6 +176,9 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
                     )
                 }) { Text("Dar permiso") }
             }
+            SwitchRow("Encender con 2 aplausos tras «Aurex cierra»", s.clapWake) { v -> vm.updateSettings { it.copy(clapWake = v) } }
+            Note("Con los aplausos activos el micrófono sigue en uso (solo mide el sonido, no entiende palabras). Apágalo para que «cierra» deje el micrófono totalmente apagado; entonces se vuelve a abrir con el icono de la app.")
+            Note("Desliza el orbe flotante hacia abajo para quitarlo; vuelve cuando digas «Aurex».")
             Note("Voz: «Aurex espera» lo calla; «Aurex cierra» cierra la app y quita el orbe; «Aurex abre» la abre; «desactívate» lo duerme.")
 
             Section("Pantalla")

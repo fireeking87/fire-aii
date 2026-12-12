@@ -28,6 +28,7 @@ import com.robotdil.fire.data.FireSettings
 import com.robotdil.fire.data.KnowledgeEntry
 import com.robotdil.fire.data.Role
 import com.robotdil.fire.data.SettingsData
+import com.robotdil.fire.voice.ClapDetector
 import com.robotdil.fire.voice.HandsFreeEar
 import com.robotdil.fire.voice.NaturalVoice
 import com.robotdil.fire.voice.VoiceController
@@ -83,6 +84,13 @@ class FireViewModel(private val app: Application) {
     val inForeground = MutableStateFlow(false)
 
     /** La actividad principal se registra aquí para poder cerrarla por voz («Aurex cierra»). */
+    /** El usuario quitó el orbe flotante deslizándolo hacia abajo; vuelve a salir cuando AUREX se active de nuevo. */
+    val orbDismissed = MutableStateFlow(false)
+
+    fun dismissOrb() {
+        orbDismissed.value = true
+    }
+
     @Volatile var closeUi: (() -> Unit)? = null
 
     /** Resultado de la última prueba de cerebro / voz (se muestra en Ajustes). */
@@ -93,6 +101,8 @@ class FireViewModel(private val app: Application) {
     private var naturalBlockedUntil = 0L
     private var sleepAfterSpeech = false
     private var ignoreUntil = 0L
+    private var closed = false
+    private val clap = ClapDetector { mainHandler.post { onDoubleClap() } }
 
     private val voice = VoiceController(app, object : VoiceController.Callbacks {
         override fun onListening() = Unit
@@ -184,7 +194,10 @@ class FireViewModel(private val app: Application) {
     fun ensureHandsFreeService() {
         if (!settingsStore.state.value.handsFree) return
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        if (FireListenService.running) return
+        if (FireListenService.running) {
+            if (closed && !hfActive) wakeFromClosed()
+            return
+        }
         try {
             ContextCompat.startForegroundService(app, Intent(app, FireListenService::class.java))
         } catch (e: Exception) {
@@ -204,12 +217,15 @@ class FireViewModel(private val app: Application) {
     fun startHandsFree() {
         if (hfActive) return
         hfActive = true
+        closed = false
+        clap.stop()
         mutate { it.copy(hfActive = true, hfStatus = "Preparando el oído…", hfDetail = "") }
         ear.start()
     }
 
     /** Lo llama el servicio al destruirse. */
     fun stopHandsFree() {
+        clap.stop()
         if (!hfActive) return
         hfActive = false
         ear.stop()
@@ -310,12 +326,39 @@ class FireViewModel(private val app: Application) {
         openWindow()
     }
 
-    /** «Aurex cierra»: cierra la pantalla de la app (aunque no la hayas abierto, quita el orbe) y vuelve al reposo. */
+    /**
+     * «Aurex cierra»: cierra la pantalla, quita el orbe y apaga el oído. Si «2 aplausos» está activo queda solo un
+     * detector de sonido (sigue usando el micrófono); si no, el servicio se detiene por completo y no hay micrófono.
+     */
     private fun closeApp() {
         processJob?.cancel()
+        listenJob?.cancel()
         stopSpeech()
         closeUi?.invoke()
         sleep()
+        closed = true
+        val hasMic = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (settingsStore.state.value.clapWake && hasMic) {
+            ear.stop()
+            hfActive = false
+            mutate { it.copy(hfActive = false, hfStatus = "Cerrado · da 2 aplausos", partial = "") }
+            clap.start()
+        } else {
+            stopHandsFreeService()
+        }
+    }
+
+    private fun onDoubleClap() {
+        if (!closed) return
+        wakeFromClosed()
+        activate()
+    }
+
+    private fun wakeFromClosed() {
+        clap.stop()
+        closed = false
+        startHandsFree()
+        if (_ui.value.mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
     }
 
     /** «Aurex abre»: trae la app al frente (Android lo permite desde segundo plano con el permiso de superposición). */
@@ -345,26 +388,20 @@ class FireViewModel(private val app: Application) {
         if (_ui.value.mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
         stopSpeech()
         processJob?.cancel()
+        orbDismissed.value = false
         triggerPulse()
         openWindow()
         val line = greeting()
-        showBubble(line, 3000)
         if (!(settingsStore.state.value.speakReplies && speak(line))) chime()
     }
 
-    private fun greeting(): String {
-        val name = facts.value.firstOrNull { it.text.contains("se llama") }?.text?.substringAfter("se llama")?.trim()
-        val plain = listOf("¿Sí? ¿Qué necesitas?", "Dime, ¿qué quieres?", "Aquí estoy. ¿Qué necesitas?", "Te escucho.")
-        val named = listOf("Dime, $name. ¿Qué necesitas?", "Aquí estoy, $name. ¿Qué quieres?", "Te escucho, $name.")
-        return (if (!name.isNullOrBlank()) named + plain else plain).random()
-    }
+    private fun greeting() = "¿Qué necesitas?"
 
     private fun deactivate() {
         conversationUntil = 0L
         listenJob?.cancel()
         processJob?.cancel()
         stopSpeech()
-        showBubble("Hasta luego.", 2500)
         sleepAfterSpeech = true
         if (!(settingsStore.state.value.speakReplies && speak("Hasta luego."))) sleep()
     }
@@ -492,6 +529,7 @@ class FireViewModel(private val app: Application) {
         if (t.isEmpty()) return
         listenJob?.cancel()
         stopSpeech()
+        showBubble(t, 5000)
         if (_ui.value.mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
         processJob?.cancel()
         processJob = viewModelScope.launch {
@@ -506,7 +544,6 @@ class FireViewModel(private val app: Application) {
             memory.saveMessage(Role.USER, t)
             memory.saveMessage(Role.FIRE, reply.text)
             refreshAll()
-            showBubble(reply.text, 6000L + reply.text.length * 45L)
             if (!(settingsStore.state.value.speakReplies && speak(reply.text))) afterSpeech()
         }
     }
@@ -621,7 +658,7 @@ class FireViewModel(private val app: Application) {
 
     fun refreshAll() {
         viewModelScope.launch {
-            messages.value = memory.history(200)
+            messages.value = memory.history(1000)
             facts.value = memory.facts()
             library.value = knowledge.all()
         }

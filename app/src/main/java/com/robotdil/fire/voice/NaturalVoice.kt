@@ -36,6 +36,8 @@ class NaturalVoice(private val cb: Callbacks) {
     @Volatile private var generation = 0
     @Volatile private var track: AudioTrack? = null
     private val end = Chunk(ByteArray(0), 0)
+    /** Frases cortas repetidas (ej. «¿Qué necesitas?») se piden una sola vez: la segunda vez suenan al instante. */
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Chunk>()
 
     fun speak(text: String, key: String, model: String, voice: String, eleven: Boolean = false) {
         val gen = ++generation
@@ -52,7 +54,11 @@ class NaturalVoice(private val cb: Callbacks) {
             for (p in parts) {
                 if (gen != generation) return@Thread
                 try {
-                    queue.put(if (eleven) fetchEleven(p, key, model, voice) else fetch(p, key, model, voice))
+                    val ck = "$eleven|$model|$voice|$p"
+                    val hit = if (p.length <= 40) cache[ck] else null
+                    val chunk = hit ?: (if (eleven) fetchEleven(p, key, model, voice) else fetch(p, key, model, voice))
+                    if (hit == null && p.length <= 40) cache[ck] = chunk
+                    queue.put(chunk)
                 } catch (e: Exception) {
                     failure = e.message ?: e.javaClass.simpleName
                     break

@@ -33,7 +33,7 @@ class OrbOverlay(private val ctx: Context, private val engine: FireViewModel) {
     fun show(mode: FireMode) {
         view?.let { it.mode = mode; return }
         try {
-            val size = (ctx.resources.displayMetrics.density * 96).toInt()
+            val size = (ctx.resources.displayMetrics.density * 72).toInt()
             val p = WindowManager.LayoutParams(
                 size, size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -131,7 +131,11 @@ class OrbOverlay(private val ctx: Context, private val engine: FireViewModel) {
                         try { wm.updateViewLayout(this, lp) } catch (ex: Exception) { }
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) engine.onOrbTap()
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) engine.onOrbTap()
+                    // Deslizar hacia abajo (más de ~90 dp) lo quita; vuelve a salir cuando digas «Aurex».
+                    else if (e.rawY - downY > resources.displayMetrics.density * 90 && abs(e.rawX - downX) < resources.displayMetrics.density * 120) engine.dismissOrb()
+                }
             }
             return true
         }

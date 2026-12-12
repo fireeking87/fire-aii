@@ -57,10 +57,27 @@ class FireCore(
         )
         val brain = activeBrain()
 
+        // Clima: Open-Meteo directo (rápido y real), sin pasar por el modelo.
+        if (Weather.isWeather(userText)) {
+            val city = Weather.cityIn(userText)
+                ?: memory.facts().firstOrNull { it.text.contains("vive en") }?.text?.substringAfter("vive en")?.trim()
+                ?: return BrainReply("¿De qué ciudad? Dime «vivo en…» y la recordaré.")
+            return try {
+                BrainReply(Weather.report(city))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                BrainReply("No pude consultar el clima: ${e.message ?: e.javaClass.simpleName}.")
+            }
+        }
+
         // Búsqueda pedida explícitamente: «busca…», «investiga…».
         reResearch.find(userText.trim())?.let { m ->
             return answerWithWeb(brain, base, m.groupValues[1].trim())
         }
+
+        // Preguntas que claramente necesitan datos de hoy: se busca de una vez, sin la vuelta extra del modelo.
+        if (!brain.isDemo && reLive2.containsMatchIn(normalizeText(userText))) return answerWithWeb(brain, base, userText)
 
         return try {
             val first = brain.reply(base)
@@ -86,7 +103,10 @@ class FireCore(
             return BrainReply(result.summary.lines().take(2).joinToString(" ").removePrefix("- "))
         }
         return try {
-            brain.reply(base.copy(web = result.summary))
+            val r = brain.reply(base.copy(web = result.summary))
+            if (reSearchTag.containsMatchIn(r.text)) {
+                BrainReply(result.summary.lines().first().removePrefix("- "))
+            } else r
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -95,6 +115,7 @@ class FireCore(
         }
     }
 
+    private val reLive2 = Regex("noticias|precio (?:del|de la|de)|cotizacion|dolar|bitcoin|quien gano|resultado de|ultimas|que paso")
     private val reSearchTag = Regex("^\\s*\\[BUSCAR:\\s*(.+?)]", RegexOption.IGNORE_CASE)
 
     private val reRemember = Regex("^\\s*(?:fire[,:]?\\s*)?recuerda que\\s+(.+)$", RegexOption.IGNORE_CASE)

@@ -67,8 +67,11 @@ class FireListenService : Service() {
         val sc = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope = sc
         sc.launch {
-            combine(engine.ui, engine.inForeground, engine.settings) { ui, fg, st -> Triple(ui.mode, fg, st.floatingOrb) }
-                .collect { (mode, fg, enabled) ->
+            combine(engine.ui, engine.inForeground, engine.settings, engine.orbDismissed) { ui, fg, st, dis -> listOf(ui.mode, fg, st.floatingOrb && !dis) }
+                .collect { v ->
+                    val mode = v[0] as FireMode
+                    val fg = v[1] as Boolean
+                    val enabled = v[2] as Boolean
                     if (enabled && !fg && mode != FireMode.SLEEPING && Settings.canDrawOverlays(this@FireListenService)) ov.show(mode)
                     else ov.hide()
                 }

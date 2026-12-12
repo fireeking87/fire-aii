@@ -12,8 +12,8 @@ android {
         applicationId = "com.robotdil.fire"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
 
         // Vosk trae librerías nativas; solo se incluyen las de teléfonos reales para no engordar el APK.
         ndk {
