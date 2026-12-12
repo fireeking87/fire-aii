@@ -3,6 +3,8 @@ package com.robotdil.fire.core
 import com.robotdil.fire.behavior.Emotion
 import com.robotdil.fire.behavior.FirePersonality
 import com.robotdil.fire.data.SettingsData
+import com.robotdil.fire.research.Findings
+import com.robotdil.fire.research.Researcher
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -13,7 +15,7 @@ class FireCore(
     private val memory: FireMemory,
     private val knowledge: FireKnowledge,
     private val learning: FireLearning,
-    private val research: FireResearch,
+    private val research: Researcher,
     private val settings: () -> SettingsData,
     private val online: () -> Boolean = { true },
     private val tools: Tools? = null,
@@ -21,6 +23,9 @@ class FireCore(
     private val gmail: com.robotdil.fire.services.GmailService? = null
 ) {
     private val demo = DemoBrain()
+
+    /** La pantalla se engancha aquí para mostrar imágenes y referencias mientras se investiga. */
+    var onResearch: (Findings?) -> Unit = {}
 
     /** Aquí se registran los cerebros disponibles. Añade el tuyo con otro `id`. */
     fun activeBrain(): BrainProvider {
@@ -130,17 +135,21 @@ class FireCore(
         // Búsqueda pedida explícitamente: «busca…», «investiga…».
         reResearch.find(userText.trim())?.let { m ->
             if (offline || !online()) return BrainReply("No tengo internet para buscar eso ahora, señor.")
-            return answerWithWeb(brain, base, m.groupValues[1].trim())
+            val deep = m.groupValues[1].startsWith("investiga", ignoreCase = true)
+            return answerWithWeb(brain, base, m.groupValues[2].trim(), deep, live = false)
         }
 
-        // Preguntas que claramente necesitan datos de hoy: se busca de una vez, sin la vuelta extra del modelo.
-        if (!brain.isDemo && reLive2.containsMatchIn(normalizeText(userText))) return answerWithWeb(brain, base, userText)
+        // Datos de hoy (noticias, precios…): se busca de una vez, sin la vuelta extra del modelo.
+        if (!brain.isDemo && reLive.containsMatchIn(normalizeText(userText))) return answerWithWeb(brain, base, userText, deep = false, live = true)
 
         return try {
             val first = brain.reply(base)
-            // El modelo decide si necesita internet respondiendo [BUSCAR: consulta].
+            // El modelo avisa que necesita internet con [BUSCAR: …]; se busca con TUS palabras, no con las suyas.
             val ask = reSearchTag.find(first.text)
-            if (ask != null && !brain.isDemo) answerWithWeb(brain, base, ask.groupValues[1].trim()) else first
+            if (ask != null && !brain.isDemo) {
+                val own = research.topic(userText)
+                answerWithWeb(brain, base, if (keywords(own).size >= 2) own else ask.groupValues[1].trim(), deep = false, live = false)
+            } else first
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -151,37 +160,33 @@ class FireCore(
         }
     }
 
-    private suspend fun answerWithWeb(brain: BrainProvider, base: BrainRequest, query: String): BrainReply {
-        val result = try {
-            research.run(query)
+    /** Investiga [question], muestra lo encontrado y responde SOLO con eso. [live]: dato del momento, no se guarda. */
+    private suspend fun answerWithWeb(brain: BrainProvider, base: BrainRequest, question: String, deep: Boolean, live: Boolean): BrainReply {
+        val found = try {
+            research.investigate(question, deep) { onResearch(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            onResearch(null)
             return BrainReply("No pude buscar en internet: ${e.message ?: e.javaClass.simpleName}.")
-        } ?: return BrainReply("Mi búsqueda en internet no está conectada.")
-        if (brain.isDemo) {
-            return BrainReply(plain(result.summary.lines().first()))
         }
+        if (found.evidence.isBlank()) {
+            onResearch(null)
+            return BrainReply("No encontré datos fiables sobre «${found.query}», señor.")
+        }
+        onResearch(found)
+        if (!live) learning.keep(found)
+        if (brain.isDemo) return BrainReply(found.evidence.lines().first().removePrefix("- ").substringAfter(": "))
         return try {
-            val r = brain.reply(base.copy(web = result.summary))
-            if (reSearchTag.containsMatchIn(r.text)) {
-                BrainReply(plain(result.summary.lines().first()))
-            } else r
+            brain.reply(base.copy(web = found.evidence))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            BrainReply("Encontré esto pero no pude redactarlo con el modelo (${e.message ?: e.javaClass.simpleName}): " +
-                plain(result.summary.lines().first()))
+            BrainReply("Encontré datos pero no pude redactarlos (${e.message ?: e.javaClass.simpleName}).")
         }
     }
 
-    /** Quita el prefijo «Wikipedia…», el «(fuente: …)» y el guion: solo el dato. */
-    private fun plain(line: String) = line.removePrefix("- ")
-        .replace(Regex("\\(fuente:[^)]*\\)"), "")
-        .replace(Regex("^Wikipedia, «[^»]*»:\\s*"), "")
-        .trim()
-
-    private val reLive2 = Regex("noticias|precio (?:del|de la|de)|cotizacion|dolar|bitcoin|quien gano|resultado de|ultimas|que paso")
+    private val reLive = Regex("noticias|precio (?:del|de la|de)|cotizacion|dolar|bitcoin|quien gano|resultado de|ultimas|que paso")
     private val reSearchTag = Regex("^\\s*\\[BUSCAR:\\s*(.+?)]", RegexOption.IGNORE_CASE)
 
     private val reRemember = Regex("^\\s*(?:fire[,:]?\\s*)?recuerda que\\s+(.+)$", RegexOption.IGNORE_CASE)
@@ -189,9 +194,9 @@ class FireCore(
     private val reName = Regex("^\\s*(?:me llamo|mi nombre es)\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reForgetAll = Regex("^\\s*(?:fire[,:]?\\s*)?olvida todo\\s*[.!]?\\s*$", RegexOption.IGNORE_CASE)
     private val reForget = Regex("^\\s*(?:fire[,:]?\\s*)?olvida que\\s+(.+)$", RegexOption.IGNORE_CASE)
-    private val reResearch = Regex("^\\s*(?:aurex[,:]?\\s*)?(?:investiga|busca en internet|busca información sobre|busca)\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val reResearch = Regex("^\\s*(?:aurex[,:]?\\s*)?(investiga|busca en internet|busca información sobre|busca)\\s+(.+)$", RegexOption.IGNORE_CASE)
 
-    private val reLive = Regex("^\\s*vivo en\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val reLiveIn = Regex("^\\s*vivo en\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reFrom = Regex("^\\s*soy de\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reAge = Regex("^\\s*tengo\\s+(\\d{1,3})\\s+anos?\\s*$", RegexOption.IGNORE_CASE)
 
@@ -199,7 +204,7 @@ class FireCore(
         val t = text.trim()
         val n = normalizeText(t)
 
-        reLive.find(t)?.let {
+        reLiveIn.find(t)?.let {
             val v = it.groupValues[1].trim().trimEnd('.', '!')
             memory.forgetMatching("vive en"); memory.remember("El usuario vive en $v")
             return BrainReply("Anotado: vives en $v.")

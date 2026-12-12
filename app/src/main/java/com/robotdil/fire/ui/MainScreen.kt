@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,7 +58,13 @@ fun MainScreen(vm: FireViewModel, onNavigate: (Screen) -> Unit) {
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFF05020A), Color(0xFF0A0620), Color(0xFF05020A))))
     ) {
-        FireOrb(mode = ui.mode, animId = ui.animId, modifier = Modifier.fillMaxSize(), onTap = vm::onOrbTap)
+        FireOrb(
+            mode = ui.mode, animId = ui.animId, onTap = vm::onOrbTap,
+            modifier = Modifier.fillMaxSize().alpha(if (ui.research != null) 0.3f else 1f)
+        )
+        ui.research?.let {
+            ResearchPanel(it, onClose = vm::clearResearch, modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp).fillMaxWidth())
+        }
 
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),

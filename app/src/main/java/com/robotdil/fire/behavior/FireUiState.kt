@@ -1,5 +1,7 @@
 package com.robotdil.fire.behavior
 
+import com.robotdil.fire.research.Findings
+
 data class FireUiState(
     val mode: FireMode = FireMode.AWAKE,
     val emotion: Emotion = Emotion.HAPPY,
@@ -20,5 +22,7 @@ data class FireUiState(
     /** Detalle del problema si el oído falló. */
     val hfDetail: String = "",
     /** Instrucción visible durante el aprendizaje del nombre. */
-    val hint: String = ""
+    val hint: String = "",
+    /** Lo que se está investigando o se acaba de investigar (imágenes y referencias en el orbe). */
+    val research: Findings? = null
 )

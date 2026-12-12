@@ -19,8 +19,8 @@ import com.robotdil.fire.core.FireCore
 import com.robotdil.fire.core.FireKnowledge
 import com.robotdil.fire.core.FireLearning
 import com.robotdil.fire.core.FireMemory
-import com.robotdil.fire.core.FireResearch
-import com.robotdil.fire.core.WebResearch
+import com.robotdil.fire.research.Findings
+import com.robotdil.fire.research.Researcher
 import com.robotdil.fire.core.normalizeText
 import com.robotdil.fire.core.tokenize
 import com.robotdil.fire.data.ChatMessage
@@ -67,12 +67,34 @@ class FireViewModel(private val app: Application) {
     private val memory = FireMemory(db)
     private val knowledge = FireKnowledge(db)
     private val learning = FireLearning(knowledge)
-    private val research = FireResearch(WebResearch())
+    private val research = Researcher()
     val tools = com.robotdil.fire.core.Tools(app)
     val auth = com.robotdil.fire.services.ServiceAuth(app)
     val spotify = com.robotdil.fire.services.SpotifyService(app, auth)
     val gmail = com.robotdil.fire.services.GmailService(app, auth)
     val core = FireCore(memory, knowledge, learning, research, { settingsStore.state.value }, { isOnline() }, tools, spotify, gmail)
+
+    init { core.onResearch = ::showResearch }
+
+    private var researchJob: Job? = null
+
+    private fun showResearch(f: Findings?) {
+        researchJob?.cancel()
+        mutate { it.copy(research = f) }
+    }
+
+    /** Quita las imágenes y referencias del orbe: vuelve a la normalidad. */
+    fun clearResearch() {
+        researchJob?.cancel()
+        mutate { it.copy(research = null) }
+    }
+
+    /** Deja lo investigado a la vista unos segundos después de hablar y luego lo quita. */
+    private fun clearResearchLater() {
+        if (_ui.value.research == null) return
+        researchJob?.cancel()
+        researchJob = viewModelScope.launch { delay(9000); clearResearch() }
+    }
 
     fun connectSpotify() {
         auth.status("Abriendo Spotify… acepta el permiso en el navegador.")
@@ -604,6 +626,7 @@ class FireViewModel(private val app: Application) {
         processJob?.cancel()
         listenJob?.cancel()
         stopSpeech()
+        clearResearch()
         sleepAfterSpeech = false
         conversationUntil = 0L
         mutate { it.copy(bubble = null) }
@@ -618,6 +641,7 @@ class FireViewModel(private val app: Application) {
         if (t.isEmpty()) return
         listenJob?.cancel()
         stopSpeech()
+        clearResearch()
         showBubble(t, 5000)
         if (_ui.value.mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
         processJob?.cancel()
@@ -681,6 +705,7 @@ class FireViewModel(private val app: Application) {
     private fun afterSpeech() {
         lastSpeechEnd = SystemClock.elapsedRealtime()
         ignoreUntil = lastSpeechEnd + 450
+        clearResearchLater()
         when {
             sleepAfterSpeech -> sleep()
             hfActive -> openWindow()

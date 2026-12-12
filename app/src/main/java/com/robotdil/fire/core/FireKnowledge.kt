@@ -36,12 +36,6 @@ class FireKnowledge(private val db: FireDb) {
         )
     )
 
-    private val stop = setOf(
-        "que", "como", "cual", "cuales", "quien", "donde", "cuando", "por", "para", "con", "sin", "una", "uno",
-        "los", "las", "del", "que", "es", "son", "eres", "soy", "me", "mi", "tu", "te", "se", "lo", "la", "el",
-        "un", "de", "en", "y", "o", "a", "al", "hola", "buenas", "hey", "dime", "sobre", "algo", "sabes"
-    )
-
     suspend fun all(): List<KnowledgeEntry> = withContext(Dispatchers.IO) { bundled + db.knowledge() }
 
     suspend fun addUserEntry(title: String, content: String, source: String = "Enseñado por el usuario"): Long =
@@ -50,7 +44,7 @@ class FireKnowledge(private val db: FireDb) {
     suspend fun delete(id: Long) = withContext(Dispatchers.IO) { if (id > 0) db.deleteKnowledge(id) }
 
     suspend fun search(query: String, max: Int = 3): List<KnowledgeEntry> {
-        val tokens = tokenize(query).filter { it.length >= 3 && it !in stop }.toSet()
+        val tokens = keywords(query).toSet()
         if (tokens.isEmpty()) return emptyList()
         val needed = minOf(2, tokens.size)
         return all()
