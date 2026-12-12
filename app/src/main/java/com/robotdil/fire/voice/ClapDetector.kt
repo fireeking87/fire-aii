@@ -13,7 +13,7 @@ import kotlin.math.sqrt
  * no reconoce palabras. OJO: usa el micrófono mientras espera, por eso Android mantiene el aviso de micrófono activo.
  * ESTADO: implementado con umbrales estimados; puede necesitar ajuste en un teléfono real.
  */
-class ClapDetector(private val onDouble: () -> Unit) {
+class ClapDetector(private val onState: (String) -> Unit = {}, private val onDouble: () -> Unit) {
     @Volatile private var running = false
     private var thread: Thread? = null
 
@@ -34,17 +34,25 @@ class ClapDetector(private val onDouble: () -> Unit) {
         val rate = 16000
         val frame = 512
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = try {
-            AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, frame * 4))
-        } catch (e: Exception) {
+        // El micrófono puede tardar un momento en quedar libre tras apagar el oído: se reintenta.
+        var rec: AudioRecord? = null
+        for (attempt in 1..15) {
+            if (!running) return
+            try {
+                val r = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, frame * 4))
+                if (r.state == AudioRecord.STATE_INITIALIZED) { rec = r; break }
+                r.release()
+            } catch (e: Exception) {
+                // Reintento.
+            }
+            try { Thread.sleep(300) } catch (e: InterruptedException) { return }
+        }
+        if (rec == null) {
             running = false
+            onState("No pude abrir el micrófono para los aplausos")
             return
         }
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release()
-            running = false
-            return
-        }
+        onState("Esperando 2 aplausos")
         val buf = ShortArray(frame)
         var floor = 300.0
         var first = 0L
@@ -64,13 +72,13 @@ class ClapDetector(private val onDouble: () -> Unit) {
                 }
                 val rms = sqrt(sum / n)
                 val now = SystemClock.elapsedRealtime()
-                val loud = peak > 9000 && rms > floor * 5
+                val loud = peak > 5000 && rms > floor * 4 && rms > 900
                 if (loud && !prevLoud && now > cooldown) {
-                    if (first != 0L && now - first in 150..800) {
+                    if (first != 0L && now - first in 120..1000) {
                         first = 0
                         cooldown = now + 2000
                         onDouble()
-                    } else if (first == 0L || now - first > 800) {
+                    } else if (first == 0L || now - first > 1000) {
                         first = now
                     }
                 }

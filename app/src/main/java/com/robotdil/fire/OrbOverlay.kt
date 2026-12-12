@@ -100,10 +100,18 @@ class OrbOverlay(private val ctx: Context, private val engine: FireViewModel) {
             paint.strokeWidth = r * 0.07f
             paint.color = withAlpha(col, (140 * a).toInt())
             c.drawCircle(cx, cy, r * 1.25f * pulse, paint)
+            val oval = RectF(cx - r * 1.05f, cy - r * 1.05f, cx + r * 1.05f, cy + r * 1.05f)
             paint.strokeWidth = r * 0.16f
             paint.color = withAlpha(col, (230 * a).toInt())
-            val oval = RectF(cx - r * 1.05f, cy - r * 1.05f, cx + r * 1.05f, cy + r * 1.05f)
             for (i in 0 until 3) c.drawArc(oval, -t * 360f * speed + i * 120f, 60f, false, paint)
+            // Partículas en órbita
+            paint.style = Paint.Style.FILL
+            for (i in 0 until 8) {
+                val ang = Math.toRadians((i * 45.0) + t * 360.0 * (if (i % 2 == 0) 1 else -1) * (0.4 + speed * 0.1))
+                val rad = r * (1.45f + 0.12f * (i % 3))
+                paint.color = withAlpha(Color.WHITE, ((90 + 20 * (i % 4)) * a).toInt())
+                c.drawCircle(cx + (kotlin.math.cos(ang) * rad).toFloat(), cy + (kotlin.math.sin(ang) * rad).toFloat(), r * 0.05f, paint)
+            }
 
             paint.style = Paint.Style.FILL
             paint.shader = RadialGradient(

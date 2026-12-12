@@ -8,6 +8,8 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.robotdil.fire.behavior.FireMode
@@ -31,6 +33,7 @@ import com.robotdil.fire.data.SettingsData
 import com.robotdil.fire.voice.ClapDetector
 import com.robotdil.fire.voice.HandsFreeEar
 import com.robotdil.fire.voice.NaturalVoice
+import com.robotdil.fire.voice.Transcriber
 import com.robotdil.fire.voice.VoiceController
 import com.robotdil.fire.voice.WakeWord
 import kotlinx.coroutines.CancellationException
@@ -44,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Motor de AUREX (el nombre de clase se conserva por compatibilidad): orquesta oído, conversación, voz,
@@ -65,7 +69,17 @@ class FireViewModel(private val app: Application) {
     private val knowledge = FireKnowledge(db)
     private val learning = FireLearning(knowledge)
     private val research = FireResearch(WebResearch())
-    val core = FireCore(memory, knowledge, learning, research) { settingsStore.state.value }
+    val core = FireCore(memory, knowledge, learning, research, { settingsStore.state.value }, { isOnline() })
+
+    /** true si el teléfono tiene internet que funciona ahora mismo. */
+    fun isOnline(): Boolean = try {
+        val cm = app.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    } catch (e: Exception) {
+        true
+    }
 
     val settings: StateFlow<SettingsData> = settingsStore.state
 
@@ -105,7 +119,10 @@ class FireViewModel(private val app: Application) {
     private var sleepAfterSpeech = false
     private var ignoreUntil = 0L
     private var closed = false
-    private val clap = ClapDetector { mainHandler.post { onDoubleClap() } }
+    private val clap = ClapDetector(
+        onState = { msg -> mainHandler.post { if (closed) mutate { it.copy(hfStatus = "Cerrado · $msg") } } },
+        onDouble = { mainHandler.post { onDoubleClap() } }
+    )
 
     private val voice = VoiceController(app, object : VoiceController.Callbacks {
         override fun onListening() = Unit
@@ -142,7 +159,7 @@ class FireViewModel(private val app: Application) {
         }
 
         override fun onPartial(text: String) = onHeardPartial(text)
-        override fun onFinal(text: String) = onHeard(text)
+        override fun onFinal(text: String, pcm: ByteArray?) = onHeard(text, pcm)
     })
 
     // ---- Estado interno ----
@@ -151,7 +168,10 @@ class FireViewModel(private val app: Application) {
     private var conversationUntil = 0L
     private var animCounter = 0
     private var training = false
-    private var autoTrainTried = false
+    private var sttJob: Job? = null
+    private var lastSpoken: Set<String> = emptySet()
+    private var lastSpeechEnd = 0L
+    private var lastGreeting = ""
     private val captures = ArrayList<String>()
     private var bubbleJob: Job? = null
     private var noticeJob: Job? = null
@@ -245,12 +265,7 @@ class FireViewModel(private val app: Application) {
     }
 
     private fun onEarReady() {
-        if (!settingsStore.state.value.nameTrained && !training && !autoTrainTried) {
-            autoTrainTried = true
-            startNameTraining()
-        } else if (foreground && _ui.value.mode == FireMode.AWAKE) {
-            openWindow()
-        }
+        if (foreground && _ui.value.mode == FireMode.AWAKE) openWindow()
     }
 
     /** Aviso visual temprano + subtítulo en vivo + interrupción inmediata («Aurex espera» mientras habla). */
@@ -270,7 +285,7 @@ class FireViewModel(private val app: Application) {
         }
     }
 
-    private fun onHeard(raw: String) {
+    private fun onHeard(raw: String, pcm: ByteArray?) {
         val t = raw.trim()
         if (t.isEmpty() || !hfActive) return
         heard.update { (it + t).takeLast(6) }
@@ -287,13 +302,37 @@ class FireViewModel(private val app: Application) {
             if (match != null && isInterrupt(match.command)) interrupt()
             return
         }
-        if (now < ignoreUntil) return
+        if (now < ignoreUntil || isEcho(t, now)) return
         val inConversation = now < conversationUntil && mode != FireMode.SLEEPING
         if (match == null && !inConversation) {
             if (mode == FireMode.LISTENING) setMode(FireMode.AWAKE) // falsa alarma
             return
         }
-        val cmd = match?.command ?: t
+        // Con internet, la frase dirigida a AUREX se transcribe mejor con Gemini; si tarda o falla, vale el texto local.
+        val s = settingsStore.state.value
+        if (pcm != null && pcm.size >= 8000 && s.betterListening && s.geminiKey.isNotBlank() && isOnline()) {
+            sttJob?.cancel()
+            sttJob = viewModelScope.launch {
+                val better = try {
+                    withTimeoutOrNull(2600) { Transcriber.transcribe(pcm, s.geminiKey, s.geminiModel) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                dispatch(better?.takeIf { it.isNotBlank() } ?: t, match?.command)
+            }
+        } else {
+            dispatch(t, match?.command)
+        }
+    }
+
+    /** [rawCommand]: lo que el reconocedor local entendió después de «Aurex» (respaldo si la transcripción mejorada no trae el nombre). */
+    private fun dispatch(text: String, rawCommand: String?) {
+        val m = WakeWord.detect(text, wakeAliases())
+        val cmd = (m?.command ?: rawCommand ?: text).trim()
+        val mode = _ui.value.mode
+        if (mode == FireMode.SPEAKING || mode == FireMode.THINKING) return
         when {
             cmd.isBlank() || isActivation(cmd) -> activate()
             isClose(cmd) -> closeApp()
@@ -304,6 +343,13 @@ class FireViewModel(private val app: Application) {
                 sendText(cmd)
             }
         }
+    }
+
+    /** ¿Lo oído es solo el eco de lo último que dijo AUREX? */
+    private fun isEcho(text: String, now: Long): Boolean {
+        if (now - lastSpeechEnd > 8000 || lastSpoken.isEmpty()) return false
+        val tk = tokenize(text)
+        return tk.size >= 2 && tk.all { it in lastSpoken }
     }
 
     private fun norm(cmd: String) = tokenize(cmd).joinToString(" ")
@@ -326,7 +372,7 @@ class FireViewModel(private val app: Application) {
         processJob?.cancel()
         sleepAfterSpeech = false
         stopSpeech()
-        ignoreUntil = SystemClock.elapsedRealtime() + 1200
+        ignoreUntil = SystemClock.elapsedRealtime() + 900
         openWindow()
     }
 
@@ -399,7 +445,13 @@ class FireViewModel(private val app: Application) {
         if (!(settingsStore.state.value.speakReplies && speak(line))) chime()
     }
 
-    private fun greeting() = "¿Qué necesitas?"
+    private fun greeting(): String {
+        val options = listOf(
+            "¿Qué necesitas?", "Dime.", "Aquí estoy.", "Te escucho.", "¿En qué te ayudo?", "Dime, Luis.",
+            "¿Sí, Luis?", "Presente.", "Cuéntame.", "A tus órdenes, Luis."
+        ).filter { it != lastGreeting }
+        return options.random().also { lastGreeting = it }
+    }
 
     private fun deactivate() {
         conversationUntil = 0L
@@ -557,12 +609,14 @@ class FireViewModel(private val app: Application) {
     private fun speak(text: String): Boolean {
         val s = settingsStore.state.value
         pendingSpeech = text
-        if (s.naturalVoice && SystemClock.elapsedRealtime() >= naturalBlockedUntil) {
-            if (s.voiceProvider == "eleven" && s.elevenKey.isNotBlank() && s.elevenVoiceId.isNotBlank()) {
+        lastSpoken = tokenize(text).toSet()
+        if (s.naturalVoice && isOnline() && SystemClock.elapsedRealtime() >= naturalBlockedUntil) {
+            // Si ya pusiste clave y Voice ID de ElevenLabs, esa es tu voz (no hace falta tocar nada más).
+            if (s.elevenKey.isNotBlank() && s.elevenVoiceId.isNotBlank()) {
                 natural.speak(text, s.elevenKey, s.elevenModel.trim(), s.elevenVoiceId.trim(), eleven = true)
                 return true
             }
-            if (s.voiceProvider != "eleven" && s.geminiKey.isNotBlank()) {
+            if (s.geminiKey.isNotBlank()) {
                 natural.speak(text, s.geminiKey.trim(), s.ttsModel.trim(), s.ttsVoice.trim())
                 return true
             }
@@ -590,7 +644,8 @@ class FireViewModel(private val app: Application) {
 
     /** Terminó de hablar: si se había pedido dormir, duerme; si hay oído sigue escuchando; si no, descansa. */
     private fun afterSpeech() {
-        ignoreUntil = SystemClock.elapsedRealtime() + 1500
+        lastSpeechEnd = SystemClock.elapsedRealtime()
+        ignoreUntil = lastSpeechEnd + 450
         when {
             sleepAfterSpeech -> sleep()
             hfActive -> openWindow()

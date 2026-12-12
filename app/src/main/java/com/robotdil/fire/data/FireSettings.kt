@@ -36,6 +36,7 @@ data class SettingsData(
     val keepScreenOn: Boolean = true,
     val floatingOrb: Boolean = true,
     val clapWake: Boolean = true,
+    val betterListening: Boolean = true,
     // Cerebro: demo | gemini | groq | openai (URL propia)
     val brainId: String = "demo",
     val geminiKey: String = "",
@@ -85,6 +86,7 @@ class FireSettings(context: Context) {
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
             floatingOrb = prefs.getBoolean("floatingOrb", d.floatingOrb),
             clapWake = prefs.getBoolean("clapWake", d.clapWake),
+            betterListening = prefs.getBoolean("betterListening", d.betterListening),
             brainId = prefs.getString("brainId", d.brainId) ?: d.brainId,
             geminiKey = prefs.getString("geminiKey", d.geminiKey) ?: d.geminiKey,
             geminiModel = prefs.getString("geminiModel", d.geminiModel) ?: d.geminiModel,
@@ -122,6 +124,7 @@ class FireSettings(context: Context) {
             .putBoolean("keepScreenOn", s.keepScreenOn)
             .putBoolean("floatingOrb", s.floatingOrb)
             .putBoolean("clapWake", s.clapWake)
+            .putBoolean("betterListening", s.betterListening)
             .putString("brainId", s.brainId)
             .putString("geminiKey", s.geminiKey)
             .putString("geminiModel", s.geminiModel)

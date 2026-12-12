@@ -14,7 +14,8 @@ class FireCore(
     private val knowledge: FireKnowledge,
     private val learning: FireLearning,
     private val research: FireResearch,
-    private val settings: () -> SettingsData
+    private val settings: () -> SettingsData,
+    private val online: () -> Boolean = { true }
 ) {
     private val demo = DemoBrain()
 
@@ -55,10 +56,14 @@ class FireCore(
             facts = memory.facts().map { it.text },
             knowledge = knowledge.search(userText)
         )
-        val brain = activeBrain()
+        // Sin internet, el cerebro en línea se cambia solo al básico (charlas sencillas); con internet vuelve a Gemini.
+        val configured = activeBrain()
+        val brain = if (!configured.isDemo && !online()) demo else configured
+        val offline = configured !== brain
 
         // Clima: Open-Meteo directo (rápido y real), sin pasar por el modelo.
         if (Weather.isWeather(userText)) {
+            if (!online()) return BrainReply("No tengo internet para ver el clima, Luis.")
             val city = Weather.cityIn(userText)
                 ?: memory.facts().firstOrNull { it.text.contains("vive en") }?.text?.substringAfter("vive en")?.trim()
                 ?: return BrainReply("¿De qué ciudad? Dime «vivo en…» y la recordaré.")
@@ -73,6 +78,7 @@ class FireCore(
 
         // Búsqueda pedida explícitamente: «busca…», «investiga…».
         reResearch.find(userText.trim())?.let { m ->
+            if (offline || !online()) return BrainReply("No tengo internet para buscar eso ahora.")
             return answerWithWeb(brain, base, m.groupValues[1].trim())
         }
 
@@ -87,7 +93,10 @@ class FireCore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            BrainReply("No pude usar el modelo: ${e.message ?: e.javaClass.simpleName}.")
+            // Falla de red (sin conexión, tiempo agotado): charla básica. Falla del servicio (clave, cuota): se dice.
+            val net = e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException ||
+                (e is java.io.IOException && e.message?.startsWith("HTTP") != true)
+            if (net) demo.reply(base) else BrainReply("No pude usar el modelo: ${e.message ?: e.javaClass.simpleName}.")
         }
     }
 
@@ -100,20 +109,26 @@ class FireCore(
             return BrainReply("No pude buscar en internet: ${e.message ?: e.javaClass.simpleName}.")
         } ?: return BrainReply("Mi búsqueda en internet no está conectada.")
         if (brain.isDemo) {
-            return BrainReply(result.summary.lines().take(2).joinToString(" ").removePrefix("- "))
+            return BrainReply(plain(result.summary.lines().first()))
         }
         return try {
             val r = brain.reply(base.copy(web = result.summary))
             if (reSearchTag.containsMatchIn(r.text)) {
-                BrainReply(result.summary.lines().first().removePrefix("- "))
+                BrainReply(plain(result.summary.lines().first()))
             } else r
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             BrainReply("Encontré esto pero no pude redactarlo con el modelo (${e.message ?: e.javaClass.simpleName}): " +
-                result.summary.lines().first().removePrefix("- "))
+                plain(result.summary.lines().first()))
         }
     }
+
+    /** Quita el prefijo «Wikipedia…», el «(fuente: …)» y el guion: solo el dato. */
+    private fun plain(line: String) = line.removePrefix("- ")
+        .replace(Regex("\\(fuente:[^)]*\\)"), "")
+        .replace(Regex("^Wikipedia, «[^»]*»:\\s*"), "")
+        .trim()
 
     private val reLive2 = Regex("noticias|precio (?:del|de la|de)|cotizacion|dolar|bitcoin|quien gano|resultado de|ultimas|que paso")
     private val reSearchTag = Regex("^\\s*\\[BUSCAR:\\s*(.+?)]", RegexOption.IGNORE_CASE)

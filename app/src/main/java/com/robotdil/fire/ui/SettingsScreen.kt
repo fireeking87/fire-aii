@@ -102,6 +102,9 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
                 modifier = Modifier.padding(top = 6.dp)
             ) { Text("Ajustes de Android (batería sin restricciones)") }
 
+            SwitchRow("Escucha mejorada con internet", s.betterListening) { v -> vm.updateSettings { it.copy(betterListening = v) } }
+            Note("Con internet y clave de Gemini, lo que dices a AUREX se transcribe con Gemini (más preciso, sirve de lejos). Se envía solo el audio de esa frase. Sin internet usa el reconocimiento del teléfono. Hablar de lejos: el micrófono sube el volumen solo.")
+
             Section("Cerebro")
             OutlinedButton(onClick = { brainDialog = true }, modifier = Modifier.fillMaxWidth()) {
                 Text(brains.firstOrNull { it.first == s.brainId }?.second ?: "Sin modelo")
@@ -147,7 +150,7 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
                     Field("Clave de ElevenLabs", s.elevenKey, secret = true) { v -> vm.updateSettings { it.copy(elevenKey = v.trim()) } }
                     Field("ID de mi voz (Voice ID)", s.elevenVoiceId) { v -> vm.updateSettings { it.copy(elevenVoiceId = v.trim()) } }
                     Field("Modelo", s.elevenModel) { v -> vm.updateSettings { it.copy(elevenModel = v.trim()) } }
-                    Note("Clave: elevenlabs.io > tu perfil > API Keys. Voice ID: Voices > tu voz > ID. Si falla, usa la voz del teléfono.")
+                    Note("Con la clave y el Voice ID puestos, ElevenLabs es tu voz automáticamente. Clave: perfil > API Keys (con permiso de Text to Speech). Voice ID: Voices > tu voz. Se guardan aunque actualices la app. Si falla, el error sale abajo y usa la voz del teléfono.")
                 } else {
                     if (s.brainId != "gemini") {
                         Field("Clave de Gemini (para la voz)", s.geminiKey, secret = true) { v -> vm.updateSettings { it.copy(geminiKey = v.trim()) } }

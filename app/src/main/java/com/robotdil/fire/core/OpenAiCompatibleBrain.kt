@@ -40,7 +40,7 @@ class OpenAiCompatibleBrain(
                 req.facts.forEach { append("- ").append(it).append('\n') }
             }
             if (req.web.isNotBlank()) {
-                append("\nResultados de una búsqueda en internet que acabas de hacer. Responde con ellos, menciona la fuente ")
+                append("\nResultados de una búsqueda en internet que acabas de hacer. Responde con ellos de forma directa, precisa y fácil de entender; NO digas «según…» ni nombres la fuente ")
                 append("y no inventes más allá de lo que dicen. Ya buscaste: NO escribas [BUSCAR], responde ya con los datos:\n").append(req.web).append('\n')
             }
             if (req.knowledge.isNotEmpty()) {
