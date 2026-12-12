@@ -29,14 +29,14 @@ data class SettingsData(
     val voiceProvider: String = "gemini",
     val elevenKey: String = "",
     val elevenVoiceId: String = "",
-    val elevenModel: String = "eleven_multilingual_v2",
+    val elevenModel: String = "eleven_flash_v2_5",
     // Comportamiento
     val proactive: Boolean = false,
     val autoSleepSeconds: Int = 0,
     val keepScreenOn: Boolean = true,
     val floatingOrb: Boolean = true,
     val clapWake: Boolean = true,
-    val betterListening: Boolean = true,
+    val betterListening: Boolean = false,
     // Cerebro: demo | gemini | groq | openai (URL propia)
     val brainId: String = "demo",
     val geminiKey: String = "",
@@ -80,13 +80,13 @@ class FireSettings(context: Context) {
             voiceProvider = prefs.getString("voiceProvider", d.voiceProvider) ?: d.voiceProvider,
             elevenKey = prefs.getString("elevenKey", d.elevenKey) ?: d.elevenKey,
             elevenVoiceId = prefs.getString("elevenVoiceId", d.elevenVoiceId) ?: d.elevenVoiceId,
-            elevenModel = prefs.getString("elevenModel", d.elevenModel) ?: d.elevenModel,
+            elevenModel = prefs.getString("elevenModel2", d.elevenModel) ?: d.elevenModel,
             proactive = prefs.getBoolean("proactive", d.proactive),
             autoSleepSeconds = prefs.getInt("autoSleepSeconds", d.autoSleepSeconds),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
             floatingOrb = prefs.getBoolean("floatingOrb", d.floatingOrb),
             clapWake = prefs.getBoolean("clapWake", d.clapWake),
-            betterListening = prefs.getBoolean("betterListening", d.betterListening),
+            betterListening = prefs.getBoolean("betterListening2", d.betterListening),
             brainId = prefs.getString("brainId", d.brainId) ?: d.brainId,
             geminiKey = prefs.getString("geminiKey", d.geminiKey) ?: d.geminiKey,
             geminiModel = prefs.getString("geminiModel", d.geminiModel) ?: d.geminiModel,
@@ -118,13 +118,13 @@ class FireSettings(context: Context) {
             .putString("voiceProvider", s.voiceProvider)
             .putString("elevenKey", s.elevenKey)
             .putString("elevenVoiceId", s.elevenVoiceId)
-            .putString("elevenModel", s.elevenModel)
+            .putString("elevenModel2", s.elevenModel)
             .putBoolean("proactive", s.proactive)
             .putInt("autoSleepSeconds", s.autoSleepSeconds)
             .putBoolean("keepScreenOn", s.keepScreenOn)
             .putBoolean("floatingOrb", s.floatingOrb)
             .putBoolean("clapWake", s.clapWake)
-            .putBoolean("betterListening", s.betterListening)
+            .putBoolean("betterListening2", s.betterListening)
             .putString("brainId", s.brainId)
             .putString("geminiKey", s.geminiKey)
             .putString("geminiModel", s.geminiModel)

@@ -40,6 +40,14 @@ object Basics {
         return (if (h12 == 1) "Es la " else "Son las ") + "$clock $period."
     }
 
+    /** «3:30 de la tarde» (para decir una hora, sin «Son las»). */
+    fun spoken(t: LocalTime): String {
+        val h = t.hour
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        val period = when { h < 6 -> "de la madrugada"; h < 12 -> "de la mañana"; h < 19 -> "de la tarde"; else -> "de la noche" }
+        return (if (t.minute == 0) "$h12 en punto" else "$h12:${t.minute.toString().padStart(2, '0')}") + " $period"
+    }
+
     fun dateLine(d: LocalDate): String =
         "Hoy es ${days[d.dayOfWeek.value - 1]} ${d.dayOfMonth} de ${months[d.monthValue - 1]} de ${d.year}."
 

@@ -15,7 +15,8 @@ class FireCore(
     private val learning: FireLearning,
     private val research: FireResearch,
     private val settings: () -> SettingsData,
-    private val online: () -> Boolean = { true }
+    private val online: () -> Boolean = { true },
+    private val tools: Tools? = null
 ) {
     private val demo = DemoBrain()
 
@@ -46,7 +47,41 @@ class FireCore(
     }
 
     suspend fun process(userText: String): BrainReply {
+        val r = processInner(userText)
+        return if (tools != null && tagRe.containsMatchIn(r.text)) r.copy(text = tools.runTags(r.text)) else r
+    }
+
+    private val tagRe = Regex("\\[(ALARMA|TEMPORIZADOR|EVENTO|CORREO):", RegexOption.IGNORE_CASE)
+
+    private val musicRe = Regex("^(?:pon|ponme|pone|reproduce|reproduceme|toca)\\s+(?:la cancion |el album |musica de |algo de |musica |una cancion de )?(.+?)(?:\\s+en spotify)?$")
+    private val notMusic = Regex("^(?:alarma|temporizador|recordatorio|evento|cronometro|reunion|correo|el despertador|un temporizador|una alarma)")
+
+    /** Acciones locales rápidas (sin pasar por el modelo): música y calendario. */
+    private fun localAction(t: Tools, text: String): String? {
+        val n = normalizeText(text).trim().trim('.', '!', '?', ',')
+        when (n) {
+            "pausa", "pausar", "pausa la musica", "pausa la cancion", "para la musica", "detener la musica", "quita la musica" ->
+                return t.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+            "reanuda", "reanudar", "continua", "continua la musica", "sigue la musica", "reanuda la musica",
+            "pon musica", "reproduce musica", "pon algo de musica", "musica" ->
+                return t.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+            "siguiente", "siguiente cancion", "pon la siguiente", "salta", "cambia la cancion" ->
+                return t.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+            "anterior", "cancion anterior", "la anterior" -> return t.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+        if (Regex("que tengo (?:para )?(hoy|manana)|tengo algo (hoy|manana)|mi agenda|mi calendario|que eventos tengo|que hay en mi agenda").containsMatchIn(n)) {
+            return t.agenda(if (n.contains("manana")) 1 else 0)
+        }
+        musicRe.find(n)?.let { m ->
+            val q = m.groupValues[1].trim()
+            if (q.isNotEmpty() && !notMusic.containsMatchIn(q)) return t.playMusic(q)
+        }
+        return null
+    }
+
+    private suspend fun processInner(userText: String): BrainReply {
         handleCommand(userText)?.let { return it }
+        tools?.let { t -> localAction(t, userText)?.let { return BrainReply(it) } }
         Basics.answer(userText)?.let { return BrainReply(it) }
 
         val base = BrainRequest(
@@ -63,10 +98,10 @@ class FireCore(
 
         // Clima: Open-Meteo directo (rápido y real), sin pasar por el modelo.
         if (Weather.isWeather(userText)) {
-            if (!online()) return BrainReply("No tengo internet para ver el clima, Luis.")
+            if (!online()) return BrainReply("No tengo internet para ver el clima, señor.")
             val city = Weather.cityIn(userText)
                 ?: memory.facts().firstOrNull { it.text.contains("vive en") }?.text?.substringAfter("vive en")?.trim()
-                ?: return BrainReply("¿De qué ciudad? Dime «vivo en…» y la recordaré.")
+                ?: return BrainReply("¿De qué ciudad, señor? Dígame «vivo en…» y la recordaré.")
             return try {
                 BrainReply(Weather.report(city))
             } catch (e: CancellationException) {
@@ -78,7 +113,7 @@ class FireCore(
 
         // Búsqueda pedida explícitamente: «busca…», «investiga…».
         reResearch.find(userText.trim())?.let { m ->
-            if (offline || !online()) return BrainReply("No tengo internet para buscar eso ahora.")
+            if (offline || !online()) return BrainReply("No tengo internet para buscar eso ahora, señor.")
             return answerWithWeb(brain, base, m.groupValues[1].trim())
         }
 

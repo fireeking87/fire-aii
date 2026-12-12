@@ -30,7 +30,6 @@ import com.robotdil.fire.data.FireSettings
 import com.robotdil.fire.data.KnowledgeEntry
 import com.robotdil.fire.data.Role
 import com.robotdil.fire.data.SettingsData
-import com.robotdil.fire.voice.ClapDetector
 import com.robotdil.fire.voice.HandsFreeEar
 import com.robotdil.fire.voice.NaturalVoice
 import com.robotdil.fire.voice.Transcriber
@@ -69,7 +68,8 @@ class FireViewModel(private val app: Application) {
     private val knowledge = FireKnowledge(db)
     private val learning = FireLearning(knowledge)
     private val research = FireResearch(WebResearch())
-    val core = FireCore(memory, knowledge, learning, research, { settingsStore.state.value }, { isOnline() })
+    val tools = com.robotdil.fire.core.Tools(app)
+    val core = FireCore(memory, knowledge, learning, research, { settingsStore.state.value }, { isOnline() }, tools)
 
     /** true si el teléfono tiene internet que funciona ahora mismo. */
     fun isOnline(): Boolean = try {
@@ -118,11 +118,6 @@ class FireViewModel(private val app: Application) {
     private var naturalBlockedUntil = 0L
     private var sleepAfterSpeech = false
     private var ignoreUntil = 0L
-    private var closed = false
-    private val clap = ClapDetector(
-        onState = { msg -> mainHandler.post { if (closed) mutate { it.copy(hfStatus = "Cerrado · $msg") } } },
-        onDouble = { mainHandler.post { onDoubleClap() } }
-    )
 
     private val voice = VoiceController(app, object : VoiceController.Callbacks {
         override fun onListening() = Unit
@@ -172,6 +167,7 @@ class FireViewModel(private val app: Application) {
     private var lastSpoken: Set<String> = emptySet()
     private var lastSpeechEnd = 0L
     private var lastGreeting = ""
+    private var awaitingMore = false
     private val captures = ArrayList<String>()
     private var bubbleJob: Job? = null
     private var noticeJob: Job? = null
@@ -219,7 +215,6 @@ class FireViewModel(private val app: Application) {
         if (!settingsStore.state.value.handsFree) return
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         if (FireListenService.running) {
-            if (closed && !hfActive) wakeFromClosed()
             return
         }
         try {
@@ -241,15 +236,12 @@ class FireViewModel(private val app: Application) {
     fun startHandsFree() {
         if (hfActive) return
         hfActive = true
-        closed = false
-        clap.stop()
         mutate { it.copy(hfActive = true, hfStatus = "Preparando el oído…", hfDetail = "") }
         ear.start()
     }
 
     /** Lo llama el servicio al destruirse. */
     fun stopHandsFree() {
-        clap.stop()
         if (!hfActive) return
         hfActive = false
         ear.stop()
@@ -333,6 +325,11 @@ class FireViewModel(private val app: Application) {
         val cmd = (m?.command ?: rawCommand ?: text).trim()
         val mode = _ui.value.mode
         if (mode == FireMode.SPEAKING || mode == FireMode.THINKING) return
+        if (awaitingMore && cmd.isNotBlank()) {
+            awaitingMore = false
+            if (isNo(cmd)) { deactivate("Entendido, señor. Quedo en reposo."); return }
+            if (isYes(cmd)) { replyShort("Dígame, señor."); return }
+        }
         when {
             cmd.isBlank() || isActivation(cmd) -> activate()
             isClose(cmd) -> closeApp()
@@ -352,20 +349,52 @@ class FireViewModel(private val app: Application) {
         return tk.size >= 2 && tk.all { it in lastSpoken }
     }
 
+    private fun isNo(cmd: String) = norm(cmd) in setOf(
+        "no", "nada", "nada mas", "no gracias", "no nada mas", "eso es todo", "es todo", "nada gracias",
+        "no por ahora", "ya esta", "listo", "ninguna", "nada mas gracias", "no gracias nada mas", "eso seria todo"
+    )
+
+    private fun isYes(cmd: String) = norm(cmd) in setOf("si", "claro", "si por favor", "por favor", "si claro", "una cosa mas")
+
+    /** Una frase corta hablada (sin pasar por el cerebro) y a seguir escuchando. */
+    private fun replyShort(line: String) {
+        openWindow()
+        if (!(settingsStore.state.value.speakReplies && speak(line))) chime()
+    }
+
     private fun norm(cmd: String) = tokenize(cmd).joinToString(" ")
 
     private fun matches(cmd: String, words: List<String>): Boolean {
-        val n = norm(cmd)
-        return words.any { n == it || n.startsWith("$it ") }
+        val tk = tokenize(cmd)
+        if (tk.isEmpty()) return false
+        val n = tk.joinToString(" ")
+        if (words.any { n == it || n.startsWith("$it ") }) return true
+        // El reconocedor confunde palabras parecidas («cierra» → «tierra»): en frases cortas se acepta 1 letra de diferencia.
+        if (tk.size <= 3) {
+            val first = tk[0]
+            if (first.length >= 5 && words.any { !it.contains(' ') && it.length >= 5 && editDistance(first, it) <= 1 }) return true
+        }
+        return false
+    }
+
+    private fun editDistance(a: String, b: String): Int {
+        if (kotlin.math.abs(a.length - b.length) > 1) return 2
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) d[i][0] = i
+        for (j in 0..b.length) d[0][j] = j
+        for (i in 1..a.length) for (j in 1..b.length) {
+            d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+        }
+        return d[a.length][b.length]
     }
 
     private fun isInterrupt(cmd: String) =
         matches(cmd, listOf("espera", "esperate", "para", "parate", "detente", "alto", "basta", "momento", "un momento", "callate", "silencio"))
 
     private fun isClose(cmd: String) =
-        matches(cmd, listOf("cierra", "cierrate", "salir", "sal", "cierra la app", "cierra la aplicacion"))
+        matches(cmd, listOf("cierra", "cierrate", "cierre", "tierra", "sierra", "salir", "cierra la app", "cierra la aplicacion"))
 
-    private fun isOpen(cmd: String) = matches(cmd, listOf("abre", "abrete", "abre la app", "abre la aplicacion"))
+    private fun isOpen(cmd: String) = matches(cmd, listOf("abre", "abra", "abrete", "abre la app", "abre la aplicacion"))
 
     /** «Aurex espera»: calla, cancela la respuesta en curso y queda escuchando. */
     private fun interrupt() {
@@ -376,39 +405,15 @@ class FireViewModel(private val app: Application) {
         openWindow()
     }
 
-    /**
-     * «Aurex cierra»: cierra la pantalla, quita el orbe y apaga el oído. Si «2 aplausos» está activo queda solo un
-     * detector de sonido (sigue usando el micrófono); si no, el servicio se detiene por completo y no hay micrófono.
-     */
+    /** «Aurex cierra»: cierra la pantalla, quita el orbe y apaga el oído por completo (sin micrófono ni notificación). */
     private fun closeApp() {
         processJob?.cancel()
         listenJob?.cancel()
+        awaitingMore = false
         stopSpeech()
         closeUi?.invoke()
         sleep()
-        closed = true
-        val hasMic = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (settingsStore.state.value.clapWake && hasMic) {
-            ear.stop()
-            hfActive = false
-            mutate { it.copy(hfActive = false, hfStatus = "Cerrado · da 2 aplausos", partial = "") }
-            clap.start()
-        } else {
-            stopHandsFreeService()
-        }
-    }
-
-    private fun onDoubleClap() {
-        if (!closed) return
-        wakeFromClosed()
-        activate()
-    }
-
-    private fun wakeFromClosed() {
-        clap.stop()
-        closed = false
-        startHandsFree()
-        if (_ui.value.mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
+        stopHandsFreeService()
     }
 
     /** «Aurex abre»: trae la app al frente (Android lo permite desde segundo plano con el permiso de superposición). */
@@ -435,6 +440,7 @@ class FireViewModel(private val app: Application) {
 
     /** Despierta (si dormía) y pregunta qué se necesita; después queda escuchando sin repetir el nombre. */
     private fun activate() {
+        awaitingMore = false
         if (_ui.value.mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
         stopSpeech()
         processJob?.cancel()
@@ -447,19 +453,20 @@ class FireViewModel(private val app: Application) {
 
     private fun greeting(): String {
         val options = listOf(
-            "¿Qué necesitas?", "Dime.", "Aquí estoy.", "Te escucho.", "¿En qué te ayudo?", "Dime, Luis.",
-            "¿Sí, Luis?", "Presente.", "Cuéntame.", "A tus órdenes, Luis."
+            "¿Qué necesita, señor?", "Dígame.", "Aquí estoy, señor.", "Lo escucho.", "¿En qué le ayudo?", "Dígame, señor.",
+            "¿Sí, señor?", "Presente, señor.", "A sus órdenes.", "Lo escucho, señor."
         ).filter { it != lastGreeting }
         return options.random().also { lastGreeting = it }
     }
 
-    private fun deactivate() {
+    private fun deactivate(line: String = "Hasta luego, señor.") {
         conversationUntil = 0L
+        awaitingMore = false
         listenJob?.cancel()
         processJob?.cancel()
         stopSpeech()
         sleepAfterSpeech = true
-        if (!(settingsStore.state.value.speakReplies && speak("Hasta luego."))) sleep()
+        if (!(settingsStore.state.value.speakReplies && speak(line))) sleep()
     }
 
     private fun openWindow() {
@@ -600,7 +607,9 @@ class FireViewModel(private val app: Application) {
             memory.saveMessage(Role.USER, t)
             memory.saveMessage(Role.FIRE, reply.text)
             refreshAll()
-            if (!(settingsStore.state.value.speakReplies && speak(reply.text))) afterSpeech()
+            val more = if (reply.text.trimEnd().endsWith("?")) "" else " " + listOf("¿Necesita algo más, señor?", "¿Algo más, señor?", "¿Se le ofrece algo más?").random()
+            awaitingMore = more.isNotEmpty()
+            if (!(settingsStore.state.value.speakReplies && speak(reply.text.trimEnd() + more))) afterSpeech()
         }
     }
 
@@ -660,7 +669,7 @@ class FireViewModel(private val app: Application) {
     fun testVoice() {
         voiceError.value = ""
         naturalBlockedUntil = 0L
-        val ok = speak("Hola, soy Aurex. Así sueno con esta voz.")
+        val ok = speak("Hola, señor, soy Aurex. Así sueno con esta voz.")
         if (!ok) showNotice("No hay una voz en español disponible. Instálala en Ajustes de Android > Texto a voz.")
     }
 

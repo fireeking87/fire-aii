@@ -42,7 +42,7 @@ class NaturalVoice(private val cb: Callbacks) {
     fun speak(text: String, key: String, model: String, voice: String, eleven: Boolean = false) {
         val gen = ++generation
         releaseTrack()
-        val parts = groupForRequests(text)
+        val parts = if (eleven) listOf(cleanText(text)).filter { it.isNotEmpty() } else groupForRequests(text)
         if (parts.isEmpty()) {
             main.post { if (gen == generation) cb.onDone() }
             return
@@ -56,9 +56,16 @@ class NaturalVoice(private val cb: Callbacks) {
                 try {
                     val ck = "$eleven|$model|$voice|$p"
                     val hit = if (p.length <= 40) cache[ck] else null
-                    val chunk = hit ?: (if (eleven) fetchEleven(p, key, model, voice) else fetch(p, key, model, voice))
-                    if (hit == null && p.length <= 40) cache[ck] = chunk
-                    queue.put(chunk)
+                    if (hit != null) {
+                        queue.put(hit)
+                    } else if (eleven) {
+                        val whole = streamEleven(p, key, model, voice, queue, gen)
+                        if (whole != null && p.length <= 40) cache[ck] = whole
+                    } else {
+                        val chunk = fetch(p, key, model, voice)
+                        if (p.length <= 40) cache[ck] = chunk
+                        queue.put(chunk)
+                    }
                 } catch (e: Exception) {
                     failure = e.message ?: e.javaClass.simpleName
                     break
@@ -144,6 +151,14 @@ class NaturalVoice(private val cb: Callbacks) {
             .build()
     }
 
+    private fun cleanText(text: String): String = text
+        .replace(Regex("https?://\\S+"), "")
+        .replace(Regex("[*_#`~>|\\[\\]{}]"), "")
+        .replace(Regex("[\\p{So}\\p{Cs}]"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(1500)
+
     /** Primera frase sola (para empezar rápido) y el resto junto: así cada respuesta cuesta como mucho 2 peticiones. */
     private fun groupForRequests(text: String): List<String> {
         val clean = text
@@ -197,27 +212,50 @@ class NaturalVoice(private val cb: Callbacks) {
         }
     }
 
-    /** ElevenLabs: voz propia (voice_id). Pide PCM crudo; si el plan no permite un formato, prueba el siguiente. */
-    private fun fetchEleven(text: String, key: String, model: String, voiceId: String): Chunk {
-        val body = JSONObject().put("text", text).put("model_id", model.ifBlank { "eleven_multilingual_v2" }).toString()
+    /**
+     * ElevenLabs en STREAMING: el audio empieza a sonar con el primer trozo que llega (no espera a la frase completa).
+     * Pide PCM crudo; si el plan no permite un formato, prueba el siguiente. Devuelve el audio completo (para guardar en caché).
+     */
+    private fun streamEleven(text: String, key: String, model: String, voiceId: String, queue: LinkedBlockingQueue<Chunk>, gen: Int): Chunk? {
+        val body = JSONObject().put("text", text).put("model_id", model.ifBlank { "eleven_flash_v2_5" }).toString()
         var last = IOException("ElevenLabs no respondió")
         for ((format, rate) in listOf("pcm_24000" to 24000, "pcm_22050" to 22050, "pcm_16000" to 16000)) {
             val conn = URL(
-                "https://api.elevenlabs.io/v1/text-to-speech/${voiceId.trim()}?output_format=$format"
+                "https://api.elevenlabs.io/v1/text-to-speech/${voiceId.trim()}/stream?output_format=$format"
             ).openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = "POST"
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 30_000
+                conn.connectTimeout = 8_000
+                conn.readTimeout = 20_000
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.setRequestProperty("xi-api-key", key.trim())
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 if (code in 200..299) {
-                    val bytes = conn.inputStream.use { it.readBytes() }
-                    if (bytes.isEmpty()) throw IOException("ElevenLabs no devolvió audio")
-                    return Chunk(bytes, rate)
+                    val all = java.io.ByteArrayOutputStream()
+                    var carry = -1
+                    val buf = ByteArray(4800)
+                    conn.inputStream.use { input ->
+                        while (gen == generation) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            if (n == 0) continue
+                            var bytes = buf.copyOf(n)
+                            if (carry >= 0) bytes = byteArrayOf(carry.toByte()) + bytes
+                            carry = -1
+                            if (bytes.size % 2 == 1) {
+                                carry = bytes.last().toInt() and 0xFF
+                                bytes = bytes.copyOf(bytes.size - 1)
+                            }
+                            if (bytes.isNotEmpty()) {
+                                all.write(bytes)
+                                queue.put(Chunk(bytes, rate))
+                            }
+                        }
+                    }
+                    if (all.size() == 0) throw IOException("ElevenLabs no devolvió audio")
+                    return Chunk(all.toByteArray(), rate)
                 }
                 val raw = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 val msg = try {
@@ -234,7 +272,6 @@ class NaturalVoice(private val cb: Callbacks) {
                     else -> ""
                 }
                 last = IOException("ElevenLabs HTTP $code$hint ${msg.take(120)}".trim())
-                // Clave o voz mal puestas: otro formato no lo arregla.
                 if (code == 401 || code == 404 || code == 429) throw last
             } finally {
                 conn.disconnect()

@@ -122,6 +122,7 @@ class HandsFreeEar(private val context: Context, private val cb: Callbacks) {
             var lastPartial = ""
             var floor = 200.0   // ruido de fondo
             var level = 1500.0  // nivel típico de tu voz (sube la ganancia si hablas bajito o lejos)
+            var quietMs = 0     // silencio acumulado con una frase a medias
 
             while (wanted && id == loopId) {
                 val n = ar.read(raw, 0, chunk)
@@ -145,8 +146,14 @@ class HandsFreeEar(private val context: Context, private val cb: Callbacks) {
                     utter.write((out[i].toInt() shr 8) and 0xFF)
                 }
 
-                if (rec.acceptWaveForm(out, n)) {
-                    val text = json(rec.result, "text")
+                // Corte propio: si hay texto a medias y ~0,4 s de silencio, la frase se da por terminada (más rápido que el del modelo).
+                val quiet = rms < floor * 1.8
+                quietMs = if (quiet && lastPartial.isNotBlank()) quietMs + 100 else 0
+                val forced = quietMs >= 400
+                if (forced || rec.acceptWaveForm(out, n)) {
+                    val text = json(if (forced) rec.finalResult else rec.result, "text")
+                    if (forced) rec.reset()
+                    quietMs = 0
                     val pcm = utter.toByteArray()
                     utter.reset()
                     lastPartial = ""

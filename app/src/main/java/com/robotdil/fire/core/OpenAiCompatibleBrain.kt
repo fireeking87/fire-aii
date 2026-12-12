@@ -60,14 +60,14 @@ class OpenAiCompatibleBrain(
         }
         messages.put(JSONObject().put("role", "user").put("content", req.userText))
 
-        val body = JSONObject()
+        val baseJson = JSONObject()
             .put("model", model)
             .put("messages", messages)
             .put("stream", false)
-            .put("max_tokens", 150)
+            .put("max_tokens", 120)
             .put("temperature", 0.7)
-            .toString()
 
+        fun post(body: String): BrainReply {
         val conn = URL(endpoint).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
@@ -105,10 +105,20 @@ class OpenAiCompatibleBrain(
             val content = JSONObject(text)
                 .getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").getString("content")
-            parseEmotionTag(content)
+            return parseEmotionTag(content)
         } finally {
             conn.disconnect()
         }
+        }
+
+        // Gemini: sin «razonamiento» para responder más rápido; si el modelo no admite ese parámetro, se reintenta sin él.
+        if (label == "Gemini") {
+            try {
+                post(JSONObject(baseJson.toString()).put("reasoning_effort", "none").toString())
+            } catch (e: IOException) {
+                if (e.message?.startsWith("HTTP 400") == true) post(baseJson.toString()) else throw e
+            }
+        } else post(baseJson.toString())
     }
 
     private fun parseEmotionTag(raw: String): BrainReply {

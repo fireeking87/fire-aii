@@ -102,8 +102,8 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
                 modifier = Modifier.padding(top = 6.dp)
             ) { Text("Ajustes de Android (batería sin restricciones)") }
 
-            SwitchRow("Escucha mejorada con internet", s.betterListening) { v -> vm.updateSettings { it.copy(betterListening = v) } }
-            Note("Con internet y clave de Gemini, lo que dices a AUREX se transcribe con Gemini (más preciso, sirve de lejos). Se envía solo el audio de esa frase. Sin internet usa el reconocimiento del teléfono. Hablar de lejos: el micrófono sube el volumen solo.")
+            SwitchRow("Escucha mejorada con internet (más lenta)", s.betterListening) { v -> vm.updateSettings { it.copy(betterListening = v) } }
+            Note("Más preciso pero añade ~1 s de espera: con internet y clave de Gemini, lo que dices a AUREX se transcribe con Gemini (se envía solo el audio de esa frase). Apagado: respuesta más rápida con el reconocimiento del teléfono.")
 
             Section("Cerebro")
             OutlinedButton(onClick = { brainDialog = true }, modifier = Modifier.fillMaxWidth()) {
@@ -181,10 +181,20 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
                     )
                 }) { Text("Dar permiso") }
             }
-            SwitchRow("Encender con 2 aplausos tras «Aurex cierra»", s.clapWake) { v -> vm.updateSettings { it.copy(clapWake = v) } }
-            Note("Con los aplausos activos el micrófono sigue en uso (solo mide el sonido, no entiende palabras). Apágalo para que «cierra» deje el micrófono totalmente apagado; entonces se vuelve a abrir con el icono de la app.")
             Note("Desliza el orbe flotante hacia abajo para quitarlo; vuelve cuando digas «Aurex».")
-            Note("Voz: «Aurex espera» lo calla; «Aurex cierra» cierra la app y quita el orbe; «Aurex abre» la abre; «desactívate» lo duerme.")
+            Note("Voz: «Aurex espera» lo calla; «Aurex cierra» apaga todo (sin micrófono); «Aurex abre» la abre; «desactívate» o «no, nada más» lo duermen.")
+
+            Section("Servicios")
+            val calLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+            ) { granted -> vm.showNotice(if (granted) "Calendario conectado." else "Sin permiso no puedo leer el calendario.") }
+            Note("Calendario: lee el calendario de tu teléfono (el de Google, si lo tienes sincronizado). «¿Qué tengo hoy?», «¿qué tengo mañana?». «Agéndame…» abre el calendario con el evento listo para que lo guardes.")
+            if (!vm.tools.hasCalendarPermission()) {
+                Button(onClick = { calLauncher.launch(android.Manifest.permission.READ_CALENDAR) }) { Text("Conectar calendario") }
+            } else Note("Calendario: conectado.")
+            Note("Spotify: «Pon [canción o artista]», «pausa», «siguiente», «anterior». Necesita Spotify instalada y abre su app.")
+            Note("Correo: «Escríbele un correo a…» abre Gmail con el borrador listo; tú lo revisas y lo envías. Alarmas y temporizadores: «ponme una alarma a las 6», «temporizador de 10 minutos».")
+            Note("Aún NO: leer tu bandeja de Gmail ni tus listas de Spotify. Eso exige iniciar sesión con Google y Spotify (claves OAuth) y no está hecho.")
 
             Section("Pantalla")
             SwitchRow("Mantener la pantalla encendida", s.keepScreenOn) { v -> vm.updateSettings { it.copy(keepScreenOn = v) } }

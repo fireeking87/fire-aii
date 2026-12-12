@@ -55,33 +55,33 @@ class DemoBrain : BrainProvider {
 
         return when {
             has("como me llamo", "cual es mi nombre", "sabes mi nombre", "quien soy") ->
-                BrainReply("Eres ${Profile.PREFERRED}, de El Salvador. Tienes ${Profile.age()} años y estudiarás Desarrollo de Software en ESFE Ágape.")
+                BrainReply("Usted es ${Profile.PREFERRED}, de El Salvador. Tiene ${Profile.age()} años y estudiará Desarrollo de Software en ESFE Ágape.")
             has("cuantos anos tengo", "mi edad", "cuando naci", "mi cumple") ->
-                BrainReply("Tienes ${Profile.age()} años. Naciste el 29 de marzo de 2007.")
+                BrainReply("Tiene ${Profile.age()} años. Nació el 29 de marzo de 2007.")
             has("mis proyectos", "que proyectos tengo", "en que proyectos") ->
-                BrainReply("Tus proyectos son AUREX, SeñasSV o LESSA, y Robot D.I.L. con Fire.")
+                BrainReply("Sus proyectos son AUREX, SeñasSV o LESSA, y Robot D.I.L. con Fire.")
             has("que voy a estudiar", "mi carrera", "donde voy a estudiar", "donde estudio") ->
                 BrainReply("Técnico en Ingeniería en Desarrollo de Software en ESFE Ágape, desde 2027.")
             has("mi computadora", "mi compu", "mi laptop") ->
-                BrainReply("Una Lenovo IdeaPad 3 con Ryzen 5 3500U, 8 gigas de RAM y Fedora Linux.")
-            has("mi telefono", "mi celular") -> BrainReply("Un Infinix Hot 60 Pro con Android 16.")
-            has("buenos dias") -> BrainReply(if (hour < 12) "Buenos días, Luis." else "Buenos días, aunque ya no es de mañana.")
-            has("buenas tardes") -> BrainReply("Buenas tardes, Luis.")
-            has("buenas noches") -> BrainReply("Buenas noches, Luis. Descansa.")
-            word("hola", "buenas", "hey", "saludos", "ey") -> BrainReply(pick("Hola, Luis.", "Hola. ¿Qué hacemos?", "Aquí estoy."))
+                BrainReply("Usted tiene una Lenovo IdeaPad 3 con Ryzen 5 3500U, 8 gigas de RAM y Fedora Linux.")
+            has("mi telefono", "mi celular") -> BrainReply("Un Infinix Hot 60 Pro con Android 16, señor.")
+            has("buenos dias") -> BrainReply(if (hour < 12) "Buenos días, señor." else "Buenos días, aunque ya no es de mañana.")
+            has("buenas tardes") -> BrainReply("Buenas tardes, señor.")
+            has("buenas noches") -> BrainReply("Buenas noches, señor. Descanse.")
+            word("hola", "buenas", "hey", "saludos", "ey") -> BrainReply(pick("Hola, señor.", "Hola. ¿Qué hacemos?", "Aquí estoy, señor."))
             has("como estas", "que tal", "como te sientes", "como andas") ->
-                BrainReply(pick("Todo en orden, Luis. ¿Y tú?", "Funcionando al cien. ¿Cómo vas tú?"))
-            has("que haces", "que estas haciendo") -> BrainReply("Aquí, atento por si me necesitas.")
+                BrainReply(pick("Todo en orden, señor. ¿Y usted?", "Funcionando al cien. ¿Cómo va usted?"))
+            has("que haces", "que estas haciendo") -> BrainReply("Aquí, atento por si me necesita, señor.")
             has("como te llamas", "quien eres", "tu nombre") ->
-                BrainReply("Soy AUREX, tu asistente personal. Sin internet me quedo en modo básico.")
+                BrainReply("Soy AUREX, su asistente personal. Sin internet me quedo en modo básico.")
             has("gracias") -> BrainReply(pick("De nada.", "Con gusto.", "Para eso estoy."))
-            has("te quiero", "eres genial", "eres el mejor", "buen trabajo") -> BrainReply(pick("Gracias, Luis.", "Eso me sube la energía."))
+            has("te quiero", "eres genial", "eres el mejor", "buen trabajo") -> BrainReply(pick("Gracias, señor.", "Eso me sube la energía."))
             has("estoy triste", "me siento mal", "estoy mal", "mal dia") ->
-                BrainReply("Lo siento, Luis. Aquí estoy. Cuéntame lo que quieras.")
+                BrainReply("Lo siento, señor. Aquí estoy. Cuénteme lo que quiera.")
             has("estoy aburrido", "me aburro") ->
-                BrainReply("Podríamos avanzar en AUREX, o en SeñasSV. ¿Cuál te llama más?")
-            has("tengo sueno", "tengo sueño") -> BrainReply("Entonces descansa. Mañana el código sigue aquí.")
-            has("tengo hambre") -> BrainReply("Come algo. Con el estómago vacío no se programa bien.")
+                BrainReply("Podríamos avanzar en AUREX o en SeñasSV, señor. ¿Cuál prefiere?")
+            has("tengo sueno", "tengo sueño") -> BrainReply("Entonces descanse, señor. Mañana el código sigue aquí.")
+            has("tengo hambre") -> BrainReply("Coma algo, señor. Con el estómago vacío no se programa bien.")
             has("chiste") -> BrainReply(
                 pick(
                     "¿Por qué los programadores confunden Halloween con Navidad? Porque 31 de octubre es igual a 25 de diciembre.",
@@ -91,9 +91,9 @@ class DemoBrain : BrainProvider {
                 )
             )
             has("que puedes hacer", "ayuda", "para que sirves") ->
-                BrainReply("Sin internet: hora, fecha, cuentas, recordar cosas y charlas básicas. Con internet, conversar de todo y buscar.")
+                BrainReply("Sin internet: hora, fecha, cuentas, recordar cosas y charlas básicas. Con internet, conversar de todo, buscar, calendario y música.")
             req.knowledge.isNotEmpty() -> BrainReply("En mi biblioteca tengo: ${req.knowledge.first().content}")
-            else -> BrainReply(pick("Eso necesita internet, Luis.", "Sin conexión no puedo con eso todavía.", "Eso lo respondo cuando vuelva el internet."))
+            else -> BrainReply(pick("Eso necesita internet, señor.", "Sin conexión no puedo con eso todavía, señor.", "Eso lo respondo cuando vuelva el internet, señor."))
         }
     }
 }

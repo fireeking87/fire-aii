@@ -13,7 +13,7 @@ object Profile {
     fun age(today: LocalDate = LocalDate.now()): Int = Period.between(birth, today).years
 
     fun promptBlock(): String =
-        "PERFIL DEL USUARIO (siempre presente): se llama $FULL; prefiere que lo llames Luis o Luis Rodríguez (el nombre completo casi nunca). " +
+        "PERFIL DEL USUARIO (siempre presente): se llama $FULL; prefiere ser llamado Luis o Luis Rodríguez, pero ahora quiere que lo llames «señor». " +
             "Nació el 29 de marzo de 2007 (${age()} años) y vive en El Salvador. Terminó el bachillerato y estudiará Técnico en " +
             "Ingeniería en Desarrollo de Software en ESFE ÁGAPE desde 2027. Intereses: inteligencia artificial, programación, " +
             "robótica y electrónica, visión artificial, sistemas inteligentes, Linux, interfaces futuristas y emprendimiento " +

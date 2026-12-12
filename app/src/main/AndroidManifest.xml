@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Orbe flotante sobre otras apps (y poder abrir la app por voz desde segundo plano). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Servicios: leer tu calendario y poner alarmas/temporizadores por voz. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
@@ -19,6 +22,7 @@
 
     <!-- Android 11+: necesario para encontrar los servicios de voz del sistema. -->
     <queries>
+        <package android:name="com.spotify.music" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
