@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Solo se usa si configuras un modelo por API (Ajustes > Cerebro). En modo demo no se envía nada. -->
+    <!-- Cerebro por API, voz natural y búsqueda en internet. Sin modelo conectado y sin pedir búsquedas no se envía nada. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Manos libres: servicio en primer plano con micrófono (muestra una notificación fija mientras escucha). -->
@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Orbe flotante sobre otras apps (y poder abrir la app por voz desde segundo plano). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />

@@ -13,6 +13,14 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import android.provider.Settings
+import com.robotdil.fire.behavior.FireMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 /**
  * Servicio en primer plano que mantiene el «oído» de AUREX abierto con la app cerrada.
@@ -29,6 +37,8 @@ class FireListenService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var scope: CoroutineScope? = null
+    private var overlay: OrbOverlay? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -48,7 +58,21 @@ class FireListenService : Service() {
             setReferenceCounted(false)
             acquire()
         }
-        (application as FireApplication).engine.startHandsFree()
+        val engine = (application as FireApplication).engine
+        engine.startHandsFree()
+
+        // Orbe flotante: visible con la app cerrada mientras AUREX esté despierto (no en reposo).
+        val ov = OrbOverlay(this, engine)
+        overlay = ov
+        val sc = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        scope = sc
+        sc.launch {
+            combine(engine.ui, engine.inForeground, engine.settings) { ui, fg, st -> Triple(ui.mode, fg, st.floatingOrb) }
+                .collect { (mode, fg, enabled) ->
+                    if (enabled && !fg && mode != FireMode.SLEEPING && Settings.canDrawOverlays(this@FireListenService)) ov.show(mode)
+                    else ov.hide()
+                }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -62,6 +86,8 @@ class FireListenService : Service() {
 
     override fun onDestroy() {
         running = false
+        overlay?.hide()
+        scope?.cancel()
         (application as FireApplication).engine.stopHandsFree()
         try {
             wakeLock?.release()

@@ -19,8 +19,14 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+        engine.closeUi = { runOnUiThread { finishAndRemoveTask() } }
         setContent {
             FireTheme { FireApp(engine) }
         }
+    }
+
+    override fun onDestroy() {
+        engine.closeUi = null
+        super.onDestroy()
     }
 }

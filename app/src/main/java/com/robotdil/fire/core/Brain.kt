@@ -9,7 +9,9 @@ data class BrainRequest(
     val history: List<ChatMessage>,
     val systemPrompt: String,
     val facts: List<String>,
-    val knowledge: List<KnowledgeEntry>
+    val knowledge: List<KnowledgeEntry>,
+    /** Resultados de una búsqueda en internet ya hecha (con su fuente), o vacío. */
+    val web: String = ""
 )
 
 data class BrainReply(val text: String, val emotion: Emotion? = null)

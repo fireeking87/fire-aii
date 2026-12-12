@@ -29,6 +29,7 @@ data class SettingsData(
     val proactive: Boolean = false,
     val autoSleepSeconds: Int = 0,
     val keepScreenOn: Boolean = true,
+    val floatingOrb: Boolean = true,
     // Cerebro: demo | gemini | groq | openai (URL propia)
     val brainId: String = "demo",
     val geminiKey: String = "",
@@ -72,6 +73,7 @@ class FireSettings(context: Context) {
             proactive = prefs.getBoolean("proactive", d.proactive),
             autoSleepSeconds = prefs.getInt("autoSleepSeconds", d.autoSleepSeconds),
             keepScreenOn = prefs.getBoolean("keepScreenOn", d.keepScreenOn),
+            floatingOrb = prefs.getBoolean("floatingOrb", d.floatingOrb),
             brainId = prefs.getString("brainId", d.brainId) ?: d.brainId,
             geminiKey = prefs.getString("geminiKey", d.geminiKey) ?: d.geminiKey,
             geminiModel = prefs.getString("geminiModel", d.geminiModel) ?: d.geminiModel,
@@ -103,6 +105,7 @@ class FireSettings(context: Context) {
             .putBoolean("proactive", s.proactive)
             .putInt("autoSleepSeconds", s.autoSleepSeconds)
             .putBoolean("keepScreenOn", s.keepScreenOn)
+            .putBoolean("floatingOrb", s.floatingOrb)
             .putString("brainId", s.brainId)
             .putString("geminiKey", s.geminiKey)
             .putString("geminiModel", s.geminiModel)

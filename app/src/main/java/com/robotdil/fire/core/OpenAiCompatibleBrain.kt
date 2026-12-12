@@ -39,6 +39,10 @@ class OpenAiCompatibleBrain(
                 append("\n\nDatos que el usuario autorizó recordar:\n")
                 req.facts.forEach { append("- ").append(it).append('\n') }
             }
+            if (req.web.isNotBlank()) {
+                append("\nResultados de una búsqueda en internet que acabas de hacer. Responde con ellos, menciona la fuente ")
+                append("y no inventes más allá de lo que dicen:\n").append(req.web).append('\n')
+            }
             if (req.knowledge.isNotEmpty()) {
                 append("\nConocimientos de tu biblioteca relevantes (úsalos solo si ayudan):\n")
                 req.knowledge.forEach { append("- ").append(it.title).append(": ").append(it.content).append('\n') }

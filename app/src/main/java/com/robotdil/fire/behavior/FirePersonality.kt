@@ -24,8 +24,11 @@ object FirePersonality {
             "Puedes usar tu conocimiento general, pero no inventes: si no sabes o no estás seguro, dilo. " +
             "Distingue entre lo que recuerdas del usuario, lo que te dice ahora y lo que supones. " +
             "No repitas preguntas cuyo dato ya está en los datos recordados. " +
-            "No finjas emociones humanas ni afirmes poder hacer cosas que no puedes (no tienes acceso a internet, " +
-            "calendario, correo ni cámara en esta versión)."
+            "No finjas emociones humanas ni afirmes poder hacer cosas que no puedes. " +
+            "Tienes acceso a internet mediante una búsqueda: si la pregunta necesita datos actuales o que no conoces con certeza " +
+            "(noticias, precios, clima, resultados, cargos actuales, hechos recientes), responde ÚNICAMENTE con " +
+            "[BUSCAR: consulta breve] y nada más; recibirás los resultados y entonces respondes mencionando la fuente. " +
+            "No tienes calendario, correo ni cámara en esta versión."
 
     private fun <T> pick(vararg options: T): T = options[Random.nextInt(options.size)]
 

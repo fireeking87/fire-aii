@@ -48,15 +48,25 @@ class FireCore(
         handleCommand(userText)?.let { return it }
         Basics.answer(userText)?.let { return BrainReply(it) }
 
-        val req = BrainRequest(
+        val base = BrainRequest(
             userText = userText,
             history = memory.history(8),
             systemPrompt = FirePersonality.systemPrompt,
             facts = memory.facts().map { it.text },
             knowledge = knowledge.search(userText)
         )
+        val brain = activeBrain()
+
+        // Búsqueda pedida explícitamente: «busca…», «investiga…».
+        reResearch.find(userText.trim())?.let { m ->
+            return answerWithWeb(brain, base, m.groupValues[1].trim())
+        }
+
         return try {
-            activeBrain().reply(req)
+            val first = brain.reply(base)
+            // El modelo decide si necesita internet respondiendo [BUSCAR: consulta].
+            val ask = reSearchTag.find(first.text)
+            if (ask != null && !brain.isDemo) answerWithWeb(brain, base, ask.groupValues[1].trim()) else first
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -64,12 +74,35 @@ class FireCore(
         }
     }
 
+    private suspend fun answerWithWeb(brain: BrainProvider, base: BrainRequest, query: String): BrainReply {
+        val result = try {
+            research.run(query)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return BrainReply("No pude buscar en internet: ${e.message ?: e.javaClass.simpleName}.")
+        } ?: return BrainReply("Mi búsqueda en internet no está conectada.")
+        if (brain.isDemo) {
+            return BrainReply(result.summary.lines().take(2).joinToString(" ").removePrefix("- "))
+        }
+        return try {
+            brain.reply(base.copy(web = result.summary))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            BrainReply("Encontré esto pero no pude redactarlo con el modelo (${e.message ?: e.javaClass.simpleName}): " +
+                result.summary.lines().first().removePrefix("- "))
+        }
+    }
+
+    private val reSearchTag = Regex("^\\s*\\[BUSCAR:\\s*(.+?)]", RegexOption.IGNORE_CASE)
+
     private val reRemember = Regex("^\\s*(?:fire[,:]?\\s*)?recuerda que\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reLearn = Regex("^\\s*(?:fire[,:]?\\s*)?(?:aprende|apréndete) que\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reName = Regex("^\\s*(?:me llamo|mi nombre es)\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reForgetAll = Regex("^\\s*(?:fire[,:]?\\s*)?olvida todo\\s*[.!]?\\s*$", RegexOption.IGNORE_CASE)
     private val reForget = Regex("^\\s*(?:fire[,:]?\\s*)?olvida que\\s+(.+)$", RegexOption.IGNORE_CASE)
-    private val reResearch = Regex("^\\s*(?:fire[,:]?\\s*)?(?:investiga|busca información sobre)\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val reResearch = Regex("^\\s*(?:aurex[,:]?\\s*)?(?:investiga|busca en internet|busca información sobre|busca)\\s+(.+)$", RegexOption.IGNORE_CASE)
 
     private val reLive = Regex("^\\s*vivo en\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reFrom = Regex("^\\s*soy de\\s+(.+)$", RegexOption.IGNORE_CASE)
@@ -132,18 +165,6 @@ class FireCore(
             val facts = memory.facts()
             return if (facts.isEmpty()) BrainReply("Todavía no me pediste recordar nada.", Emotion.CURIOUS)
             else BrainReply("Recuerdo esto: " + facts.joinToString("; ") { it.text } + ".", Emotion.HAPPY)
-        }
-        reResearch.find(t)?.let {
-            val result = research.run(it.groupValues[1].trim())
-            return if (result == null) {
-                BrainReply(
-                    "Mi módulo de investigación todavía no está conectado a ninguna fuente externa, " +
-                        "así que no puedo investigar eso. Prefiero no inventar una respuesta.",
-                    Emotion.CURIOUS
-                )
-            } else {
-                BrainReply(result.summary + " Fuentes: " + result.sources.joinToString(", "), Emotion.CURIOUS)
-            }
         }
         return null
     }

@@ -18,6 +18,7 @@ import com.robotdil.fire.core.FireKnowledge
 import com.robotdil.fire.core.FireLearning
 import com.robotdil.fire.core.FireMemory
 import com.robotdil.fire.core.FireResearch
+import com.robotdil.fire.core.WebResearch
 import com.robotdil.fire.core.normalizeText
 import com.robotdil.fire.core.tokenize
 import com.robotdil.fire.data.ChatMessage
@@ -62,7 +63,7 @@ class FireViewModel(private val app: Application) {
     private val memory = FireMemory(db)
     private val knowledge = FireKnowledge(db)
     private val learning = FireLearning(knowledge)
-    private val research = FireResearch() // sin fuente conectada
+    private val research = FireResearch(WebResearch())
     val core = FireCore(memory, knowledge, learning, research) { settingsStore.state.value }
 
     val settings: StateFlow<SettingsData> = settingsStore.state
@@ -78,6 +79,12 @@ class FireViewModel(private val app: Application) {
     /** Últimas frases que el oído entendió (para ver cómo escribe el reconocedor el nombre). */
     val heard = MutableStateFlow<List<String>>(emptyList())
 
+    /** true mientras la pantalla de la app está abierta (el orbe flotante solo se muestra cuando es false). */
+    val inForeground = MutableStateFlow(false)
+
+    /** La actividad principal se registra aquí para poder cerrarla por voz («Aurex cierra»). */
+    @Volatile var closeUi: (() -> Unit)? = null
+
     /** Resultado de la última prueba de cerebro / voz (se muestra en Ajustes). */
     val testResult = MutableStateFlow("")
 
@@ -85,6 +92,7 @@ class FireViewModel(private val app: Application) {
     private var pendingSpeech = ""
     private var naturalBlockedUntil = 0L
     private var sleepAfterSpeech = false
+    private var ignoreUntil = 0L
 
     private val voice = VoiceController(app, object : VoiceController.Callbacks {
         override fun onListening() = Unit
@@ -147,6 +155,7 @@ class FireViewModel(private val app: Application) {
 
     fun onAppResumed() {
         foreground = true
+        inForeground.value = true
         ensureHandsFreeService()
         // Abrir la app es querer hablar: si el oído ya está activo, la conversación queda abierta sin ruido.
         if (hfActive && _ui.value.mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
@@ -155,6 +164,7 @@ class FireViewModel(private val app: Application) {
 
     fun onAppPaused() {
         foreground = false
+        inForeground.value = false
         if (!hfActive) {
             stopSpeech()
             val m = _ui.value.mode
@@ -223,11 +233,18 @@ class FireViewModel(private val app: Application) {
         }
     }
 
-    /** Aviso visual temprano + subtítulo en vivo de lo que se oye. */
+    /** Aviso visual temprano + subtítulo en vivo + interrupción inmediata («Aurex espera» mientras habla). */
     private fun onHeardPartial(text: String) {
         if (!hfActive) return
         mutate { it.copy(partial = text) }
-        if (!training && _ui.value.mode == FireMode.AWAKE && WakeWord.detect(text, wakeAliases()) != null) {
+        val mode = _ui.value.mode
+        if (training) return
+        if (mode == FireMode.SPEAKING || mode == FireMode.THINKING) {
+            val m = WakeWord.detect(text, wakeAliases())
+            if (m != null && isInterrupt(m.command)) interrupt()
+            return
+        }
+        if (mode == FireMode.AWAKE && WakeWord.detect(text, wakeAliases()) != null) {
             setMode(FireMode.LISTENING)
             scheduleListenTimeout(6000)
         }
@@ -245,6 +262,12 @@ class FireViewModel(private val app: Application) {
         val now = SystemClock.elapsedRealtime()
         val match = WakeWord.detect(t, wakeAliases())
         val mode = _ui.value.mode
+        // Mientras habla o piensa el oído sigue abierto, pero solo atiende «Aurex espera»: lo demás es su propio eco.
+        if (mode == FireMode.SPEAKING || mode == FireMode.THINKING) {
+            if (match != null && isInterrupt(match.command)) interrupt()
+            return
+        }
+        if (now < ignoreUntil) return
         val inConversation = now < conversationUntil && mode != FireMode.SLEEPING
         if (match == null && !inConversation) {
             if (mode == FireMode.LISTENING) setMode(FireMode.AWAKE) // falsa alarma
@@ -253,6 +276,8 @@ class FireViewModel(private val app: Application) {
         val cmd = match?.command ?: t
         when {
             cmd.isBlank() || isActivation(cmd) -> activate()
+            isClose(cmd) -> closeApp()
+            isOpen(cmd) -> openApp()
             isDeactivation(cmd) -> deactivate()
             else -> {
                 if (mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
@@ -261,28 +286,77 @@ class FireViewModel(private val app: Application) {
         }
     }
 
+    private fun norm(cmd: String) = tokenize(cmd).joinToString(" ")
+
+    private fun matches(cmd: String, words: List<String>): Boolean {
+        val n = norm(cmd)
+        return words.any { n == it || n.startsWith("$it ") }
+    }
+
+    private fun isInterrupt(cmd: String) =
+        matches(cmd, listOf("espera", "esperate", "para", "parate", "detente", "alto", "basta", "momento", "un momento", "callate", "silencio"))
+
+    private fun isClose(cmd: String) =
+        matches(cmd, listOf("cierra", "cierrate", "salir", "sal", "cierra la app", "cierra la aplicacion"))
+
+    private fun isOpen(cmd: String) = matches(cmd, listOf("abre", "abrete", "abre la app", "abre la aplicacion"))
+
+    /** «Aurex espera»: calla, cancela la respuesta en curso y queda escuchando. */
+    private fun interrupt() {
+        processJob?.cancel()
+        sleepAfterSpeech = false
+        stopSpeech()
+        ignoreUntil = SystemClock.elapsedRealtime() + 1200
+        openWindow()
+    }
+
+    /** «Aurex cierra»: cierra la pantalla de la app (aunque no la hayas abierto, quita el orbe) y vuelve al reposo. */
+    private fun closeApp() {
+        processJob?.cancel()
+        stopSpeech()
+        closeUi?.invoke()
+        sleep()
+    }
+
+    /** «Aurex abre»: trae la app al frente (Android lo permite desde segundo plano con el permiso de superposición). */
+    private fun openApp() {
+        try {
+            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        } catch (e: Exception) {
+            showNotice("No pude abrir la app desde aquí. Activa «Orbe flotante» en Ajustes para permitirlo.")
+        }
+        activate()
+    }
+
     private fun isActivation(cmd: String): Boolean {
         val n = normalizeText(cmd).trim().trim('.', ',', '!', '?')
-        return n in setOf("activate", "activarte", "despierta", "despiertate", "escuchame", "estas ahi", "enciendete")
+        return n in setOf(
+            "activate", "activarte", "despierta", "despiertate", "escuchame", "estas ahi", "enciendete",
+            "habla", "hablame", "hola", "dime", "presente", "aqui estas"
+        )
     }
 
     private fun isDeactivation(cmd: String): Boolean {
-        val n = tokenize(cmd).joinToString(" ")
-        return listOf(
-            "desactivate", "desactivar", "duermete", "apagate", "a dormir", "hasta luego", "adios", "chao",
-            "descansa", "callate", "silencio", "nos vemos"
-        ).any { n == it || n.startsWith("$it ") }
+        return matches(cmd, listOf("desactivate", "desactivar", "duermete", "apagate", "a dormir", "hasta luego", "adios", "chao", "descansa", "nos vemos"))
     }
 
-    /** Despierta (si dormía), suena un tono breve y queda escuchando sin necesidad de repetir el nombre. */
+    /** Despierta (si dormía) y pregunta qué se necesita; después queda escuchando sin repetir el nombre. */
     private fun activate() {
-        val wasSleeping = _ui.value.mode == FireMode.SLEEPING
-        if (wasSleeping) setMode(FireMode.AWAKE)
+        if (_ui.value.mode == FireMode.SLEEPING) setMode(FireMode.AWAKE)
         stopSpeech()
         processJob?.cancel()
-        chime()
         triggerPulse()
         openWindow()
+        val line = greeting()
+        showBubble(line, 3000)
+        if (!(settingsStore.state.value.speakReplies && speak(line))) chime()
+    }
+
+    private fun greeting(): String {
+        val name = facts.value.firstOrNull { it.text.contains("se llama") }?.text?.substringAfter("se llama")?.trim()
+        val plain = listOf("¿Sí? ¿Qué necesitas?", "Dime, ¿qué quieres?", "Aquí estoy. ¿Qué necesitas?", "Te escucho.")
+        val named = listOf("Dime, $name. ¿Qué necesitas?", "Aquí estoy, $name. ¿Qué quieres?", "Te escucho, $name.")
+        return (if (!name.isNullOrBlank()) named + plain else plain).random()
     }
 
     private fun deactivate() {
@@ -469,6 +543,7 @@ class FireViewModel(private val app: Application) {
 
     /** Terminó de hablar: si se había pedido dormir, duerme; si hay oído sigue escuchando; si no, descansa. */
     private fun afterSpeech() {
+        ignoreUntil = SystemClock.elapsedRealtime() + 1500
         when {
             sleepAfterSpeech -> sleep()
             hfActive -> openWindow()
@@ -577,23 +652,7 @@ class FireViewModel(private val app: Application) {
     }
 
     private fun setMode(m: FireMode) {
-        val prev = _ui.value.mode
         mutate { it.copy(mode = m) }
-        if (hfActive) updateEarPause(prev, m)
-    }
-
-    /** El oído se pausa mientras AUREX piensa o habla (para no oírse a sí mismo) y vuelve poco después. */
-    private fun updateEarPause(prev: FireMode, m: FireMode) {
-        resumeJob?.cancel()
-        if (m == FireMode.SPEAKING || m == FireMode.THINKING) {
-            ear.setPaused(true)
-        } else {
-            val wait = if (prev == FireMode.SPEAKING) 700L else 0L
-            resumeJob = viewModelScope.launch {
-                if (wait > 0) delay(wait)
-                ear.setPaused(false)
-            }
-        }
     }
 
     private companion object {

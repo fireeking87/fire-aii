@@ -1,4 +1,4 @@
-name: Build APK
+name: Build AUREX APK
 
 on:
   workflow_dispatch:
@@ -25,14 +25,14 @@ jobs:
         run: chmod +x ./gradlew && ./gradlew assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: fire-ai-debug-apk
+          name: aurex-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Publicar APK como descarga directa
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk FireAI-1.0-debug.apk
-          gh release create "fire-android-1.0-build-${{ github.run_number }}" FireAI-1.0-debug.apk \
-            --title "FIRE ANDROID 1.0 (build ${{ github.run_number }})" \
-            --notes "APK de prueba de Fire AI (Robot D.I.L.). Instalar permitiendo apps de origen desconocido." \
+          cp app/build/outputs/apk/debug/app-debug.apk AUREX.apk
+          gh release create "aurex-build-${{ github.run_number }}" AUREX.apk \
+            --title "AUREX (build ${{ github.run_number }})" \
+            --notes "APK de prueba de AUREX. Instalar permitiendo apps de origen desconocido." \
             --prerelease

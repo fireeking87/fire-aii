@@ -145,6 +145,23 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
             }
             Button(onClick = { vm.testVoice() }, modifier = Modifier.padding(top = 4.dp)) { Text("Probar voz") }
 
+            Section("Orbe flotante")
+            SwitchRow("Mostrar el orbe sobre otras apps", s.floatingOrb) { v -> vm.updateSettings { it.copy(floatingOrb = v) } }
+            val canOverlay = Settings.canDrawOverlays(context)
+            Note(
+                if (canOverlay) "Permiso concedido. Aparece cuando AUREX está despierto y la app está cerrada; arrástralo o tócalo."
+                else "Falta el permiso «Mostrar sobre otras apps». También permite que «Aurex abre» traiga la app al frente."
+            )
+            if (!canOverlay) {
+                Button(onClick = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }) { Text("Dar permiso") }
+            }
+            Note("Voz: «Aurex espera» lo calla; «Aurex cierra» cierra la app y quita el orbe; «Aurex abre» la abre; «desactívate» lo duerme.")
+
             Section("Pantalla")
             SwitchRow("Mantener la pantalla encendida", s.keepScreenOn) { v -> vm.updateSettings { it.copy(keepScreenOn = v) } }
             Spacer(Modifier.height(24.dp))
