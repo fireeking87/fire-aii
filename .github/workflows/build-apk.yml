@@ -36,3 +36,12 @@ jobs:
             --title "AUREX (build ${{ github.run_number }})" \
             --notes "APK de prueba de AUREX. Instalar permitiendo apps de origen desconocido." \
             --prerelease
+      - name: Publicar APK también en la rama apk (descarga alternativa por raw.githubusercontent.com)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir /tmp/pub && cp app/build/outputs/apk/debug/app-debug.apk /tmp/pub/AUREX.apk && cd /tmp/pub
+          git init -q && git checkout -q -b apk
+          git config user.name "github-actions" && git config user.email "actions@users.noreply.github.com"
+          git add AUREX.apk && git commit -qm "AUREX build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" apk
