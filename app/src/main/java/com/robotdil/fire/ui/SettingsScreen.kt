@@ -137,33 +137,15 @@ fun SettingsScreen(vm: FireViewModel, onBack: () -> Unit) {
 
             Section("Voz")
             SwitchRow("Responder en voz alta", s.speakReplies) { v -> vm.updateSettings { it.copy(speakReplies = v) } }
-            SwitchRow("Voz natural (requiere internet)", s.naturalVoice) { v -> vm.updateSettings { it.copy(naturalVoice = v) } }
+            SwitchRow("Usar mi voz de ElevenLabs", s.naturalVoice) { v -> vm.updateSettings { it.copy(naturalVoice = v) } }
             if (s.naturalVoice) {
-                Row {
-                    OutlinedButton(onClick = { vm.updateSettings { it.copy(voiceProvider = "gemini") } }) {
-                        Text((if (s.voiceProvider != "eleven") "● " else "") + "Gemini")
-                    }
-                    Spacer(Modifier.padding(4.dp))
-                    OutlinedButton(onClick = { vm.updateSettings { it.copy(voiceProvider = "eleven") } }) {
-                        Text((if (s.voiceProvider == "eleven") "● " else "") + "ElevenLabs (mi voz)")
-                    }
-                }
-                if (s.voiceProvider == "eleven") {
-                    Field("Clave de ElevenLabs", s.elevenKey, secret = true) { v -> vm.updateSettings { it.copy(elevenKey = v.trim()) } }
-                    Field("ID de mi voz (Voice ID)", s.elevenVoiceId) { v -> vm.updateSettings { it.copy(elevenVoiceId = v.trim()) } }
-                    Field("Modelo", s.elevenModel) { v -> vm.updateSettings { it.copy(elevenModel = v.trim()) } }
-                    Note("Con la clave y el Voice ID puestos, ElevenLabs es tu voz automáticamente. Clave: perfil > API Keys (con permiso de Text to Speech). Voice ID: Voices > tu voz. Se guardan aunque actualices la app. Si falla, el error sale abajo y usa la voz del teléfono.")
-                } else {
-                    if (s.brainId != "gemini") {
-                        Field("Clave de Gemini (para la voz)", s.geminiKey, secret = true) { v -> vm.updateSettings { it.copy(geminiKey = v.trim()) } }
-                    }
-                    Field("Voz (ej. Charon, Orus, Puck)", s.ttsVoice) { v -> vm.updateSettings { it.copy(ttsVoice = v.trim()) } }
-                    Field("Modelo de voz", s.ttsModel) { v -> vm.updateSettings { it.copy(ttsModel = v.trim()) } }
-                    Note("Si falla o no hay clave, usa la voz del teléfono.")
-                }
+                Field("Clave de ElevenLabs", s.elevenKey, secret = true) { v -> vm.updateSettings { it.copy(elevenKey = v.trim()) } }
+                Field("ID de mi voz (Voice ID)", s.elevenVoiceId) { v -> vm.updateSettings { it.copy(elevenVoiceId = v.trim()) } }
+                Field("Modelo", s.elevenModel) { v -> vm.updateSettings { it.copy(elevenModel = v.trim()) } }
+                Note("Con la clave y el Voice ID puestos, ElevenLabs es SIEMPRE la voz de AUREX. Clave: perfil > API Keys (con permiso de Text to Speech). Voice ID: Voices > tu voz. Cada frase que dice se guarda en el teléfono: las repetidas suenan en tu voz aunque no haya internet. Una frase nueva sin internet la dice la voz del teléfono.")
             }
             OutlinedButton(onClick = { voiceDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Voz del teléfono: " + vm.currentVoiceDescription())
+                Text("Voz del teléfono (sin internet): " + vm.currentVoiceDescription())
             }
             Button(onClick = { vm.testVoice() }, modifier = Modifier.padding(top = 4.dp)) { Text("Probar voz") }
             if (voiceError.isNotEmpty()) Note("Error de la voz natural: $voiceError")

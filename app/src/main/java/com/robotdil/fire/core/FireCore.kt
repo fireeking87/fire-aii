@@ -143,13 +143,7 @@ class FireCore(
         if (!brain.isDemo && reLive.containsMatchIn(normalizeText(userText))) return answerWithWeb(brain, base, userText, deep = false, live = true)
 
         return try {
-            val first = brain.reply(base)
-            // El modelo avisa que necesita internet con [BUSCAR: …]; se busca con TUS palabras, no con las suyas.
-            val ask = reSearchTag.find(first.text)
-            if (ask != null && !brain.isDemo) {
-                val own = research.topic(userText)
-                answerWithWeb(brain, base, if (keywords(own).size >= 2) own else ask.groupValues[1].trim(), deep = false, live = false)
-            } else first
+            brain.reply(base)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -186,8 +180,7 @@ class FireCore(
         }
     }
 
-    private val reLive = Regex("noticias|precio (?:del|de la|de)|cotizacion|dolar|bitcoin|quien gano|resultado de|ultimas|que paso")
-    private val reSearchTag = Regex("^\\s*\\[BUSCAR:\\s*(.+?)]", RegexOption.IGNORE_CASE)
+    private val reLive = Regex("noticias|precio (?:del|de la|de)|cotizacion|dolar|bitcoin|quien gano|resultado de|ultimas|que paso|hoy en dia|actualmente|esta semana|este ano|presidente actual|quien es el presidente")
 
     private val reRemember = Regex("^\\s*(?:fire[,:]?\\s*)?recuerda que\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reLearn = Regex("^\\s*(?:fire[,:]?\\s*)?(?:aprende|apréndete) que\\s+(.+)$", RegexOption.IGNORE_CASE)

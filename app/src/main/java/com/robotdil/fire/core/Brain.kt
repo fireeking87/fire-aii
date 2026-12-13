@@ -44,6 +44,17 @@ class DemoBrain : BrainProvider {
     override val displayName = "Básico (sin internet ni IA)"
     override val isDemo = true
 
+    companion object {
+        /** Frases fijas del modo básico: se guardan en tu voz cuando hay internet para que suenen sin conexión. */
+        val phrases = listOf(
+            "Hola, señor.", "Hola. ¿Qué hacemos?", "Todo en orden, señor. ¿Y usted?", "De nada.", "Con gusto.", "Para eso estoy.",
+            "Gracias, señor.", "Buenas tardes, señor.", "Buenas noches, señor. Descanse.", "Buenos días, señor.",
+            "Aquí, atento por si me necesita, señor.", "Lo siento, señor. Aquí estoy. Cuénteme lo que quiera.",
+            "Eso no lo tengo guardado, señor. Pregúnteme otra cosa o repítamelo con otras palabras.",
+            "Ahora mismo no sé eso, señor. Cuando haya conexión lo vemos."
+        )
+    }
+
     private fun pick(vararg o: String): String = o[kotlin.random.Random.nextInt(o.size)]
 
     override suspend fun reply(req: BrainRequest): BrainReply {
@@ -91,9 +102,10 @@ class DemoBrain : BrainProvider {
                 )
             )
             has("que puedes hacer", "ayuda", "para que sirves") ->
-                BrainReply("Sin internet: hora, fecha, cuentas, recordar cosas y charlas básicas. Con internet, conversar de todo, buscar, calendario y música.")
-            req.knowledge.isNotEmpty() -> BrainReply("En mi biblioteca tengo: ${req.knowledge.first().content}")
-            else -> BrainReply(pick("Eso necesita internet, señor.", "Sin conexión no puedo con eso todavía, señor.", "Eso lo respondo cuando vuelva el internet, señor."))
+                BrainReply("Sin internet: hora, fecha, cuentas, recordar cosas, sus datos y preguntas básicas de cultura y tecnología. Con internet, conversar de todo y buscar.")
+            req.knowledge.isNotEmpty() -> BrainReply(req.knowledge.first().content)
+            else -> OfflineKnowledge.answer(req.userText)?.let { BrainReply(it) }
+                ?: BrainReply(pick("Eso no lo tengo guardado, señor. Pregúnteme otra cosa o repítamelo con otras palabras.", "Ahora mismo no sé eso, señor. Cuando haya conexión lo vemos."))
         }
     }
 }

@@ -23,10 +23,7 @@ data class SettingsData(
     val speechRate: Float = 1f,
     val speechPitch: Float = 1f,
     val naturalVoice: Boolean = true,
-    val ttsModel: String = "gemini-3.8-flash-tts",
-    val ttsVoice: String = "Charon",
     // Voz natural: gemini | eleven (voz propia de ElevenLabs)
-    val voiceProvider: String = "gemini",
     val elevenKey: String = "",
     val elevenVoiceId: String = "",
     val elevenModel: String = "eleven_flash_v2_5",
@@ -77,9 +74,6 @@ class FireSettings(context: Context) {
             speechRate = prefs.getFloat("speechRate", d.speechRate),
             speechPitch = prefs.getFloat("speechPitch", d.speechPitch),
             naturalVoice = prefs.getBoolean("naturalVoice", d.naturalVoice),
-            ttsModel = prefs.getString("ttsModel", d.ttsModel) ?: d.ttsModel,
-            ttsVoice = prefs.getString("ttsVoice", d.ttsVoice) ?: d.ttsVoice,
-            voiceProvider = prefs.getString("voiceProvider", d.voiceProvider) ?: d.voiceProvider,
             elevenKey = prefs.getString("elevenKey", d.elevenKey) ?: d.elevenKey,
             elevenVoiceId = prefs.getString("elevenVoiceId", d.elevenVoiceId) ?: d.elevenVoiceId,
             elevenModel = prefs.getString("elevenModel2", d.elevenModel) ?: d.elevenModel,
@@ -117,9 +111,6 @@ class FireSettings(context: Context) {
             .putFloat("speechRate", s.speechRate)
             .putFloat("speechPitch", s.speechPitch)
             .putBoolean("naturalVoice", s.naturalVoice)
-            .putString("ttsModel", s.ttsModel)
-            .putString("ttsVoice", s.ttsVoice)
-            .putString("voiceProvider", s.voiceProvider)
             .putString("elevenKey", s.elevenKey)
             .putString("elevenVoiceId", s.elevenVoiceId)
             .putString("elevenModel2", s.elevenModel)

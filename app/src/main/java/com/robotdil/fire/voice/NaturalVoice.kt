@@ -5,24 +5,24 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
-import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Voz natural: síntesis neuronal de Gemini (requiere internet y clave de Gemini).
- * Para bajar la espera, la primera frase se pide sola y se reproduce mientras se pide el resto.
- * Si falla (sin internet, cuota, modelo mal escrito), avisa con [Callbacks.onFail] antes de sonar nada
- * y el motor usa la voz del teléfono.
+ * Tu voz de ElevenLabs. Cada frase que suena se guarda en el teléfono: la segunda vez suena al instante y SIN internet.
+ * [prewarm] descarga de antemano las frases fijas (saludos, «¿Necesita algo más, señor?»…) cuando hay internet.
+ * Lo que nunca se ha dicho y no hay internet lo dice la voz del teléfono (no se puede inventar tu voz sin conexión).
+ * Si ElevenLabs falla, avisa con [Callbacks.onFail] antes de sonar nada y el motor usa la voz del teléfono.
  *
- * ESTADO: implementada según la documentación de Gemini, NO probada contra el servicio real.
+ * ESTADO: implementada según la documentación de ElevenLabs; no probada contra el servicio real.
  */
-class NaturalVoice(private val cb: Callbacks) {
+class NaturalVoice(private val dir: File, private val cb: Callbacks) {
 
     interface Callbacks {
         fun onStart()
@@ -36,14 +36,77 @@ class NaturalVoice(private val cb: Callbacks) {
     @Volatile private var generation = 0
     @Volatile private var track: AudioTrack? = null
     private val end = Chunk(ByteArray(0), 0)
-    /** Frases cortas repetidas (ej. «¿Qué necesitas?») se piden una sola vez: la segunda vez suenan al instante. */
-    private val cache = java.util.concurrent.ConcurrentHashMap<String, Chunk>()
 
-    fun speak(text: String, key: String, model: String, voice: String, eleven: Boolean = false) {
+    // ---- Caché en disco ----
+
+    private fun fileFor(text: String, model: String, voiceId: String): File {
+        val h = MessageDigest.getInstance("SHA-1").digest("${voiceId.trim()}|${model.trim()}|$text".toByteArray())
+        return File(dir, h.joinToString("") { "%02x".format(it) } + ".pcm")
+    }
+
+    private fun readCached(f: File): Chunk? = try {
+        if (!f.exists()) null else {
+            val b = f.readBytes()
+            val rate = ((b[0].toInt() and 0xFF) shl 8) or (b[1].toInt() and 0xFF)
+            f.setLastModified(System.currentTimeMillis())
+            Chunk(b.copyOfRange(2, b.size), rate)
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun writeCached(f: File, c: Chunk) {
+        try {
+            dir.mkdirs()
+            val tmp = File(dir, f.name + ".tmp")
+            tmp.writeBytes(byteArrayOf((c.rate shr 8).toByte(), c.rate.toByte()) + c.pcm)
+            tmp.renameTo(f)
+            trim()
+        } catch (e: Exception) {
+            // Sin espacio o sin permiso: simplemente no se guarda.
+        }
+    }
+
+    /** Mantiene la caché por debajo de ~120 MB borrando lo más antiguo. */
+    private fun trim() {
+        val files = dir.listFiles()?.filter { it.name.endsWith(".pcm") }?.sortedBy { it.lastModified() } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= 150_000_000L) return
+        for (f in files) {
+            if (total <= 120_000_000L) break
+            total -= f.length()
+            f.delete()
+        }
+    }
+
+    /** true si todas las frases ya están guardadas (suenan sin internet). */
+    fun isCached(parts: List<String>, model: String, voiceId: String): Boolean =
+        parts.map(::cleanText).filter { it.isNotEmpty() }.all { fileFor(it, model, voiceId).exists() }
+
+    /** Descarga y guarda las frases que falten (en segundo plano, una por una). */
+    fun prewarm(phrases: List<String>, key: String, model: String, voiceId: String) {
+        Thread {
+            for (raw in phrases) {
+                val t = cleanText(raw)
+                val f = fileFor(t, model, voiceId)
+                if (t.isEmpty() || f.exists()) continue
+                try {
+                    fetchEleven(t, key, model, voiceId, null) { true }?.let { writeCached(f, it) }
+                } catch (e: Exception) {
+                    return@Thread // sin internet o clave mala: se intentará otro día
+                }
+            }
+        }.start()
+    }
+
+    // ---- Reproducción ----
+
+    /** Dice las frases en orden; cada una se guarda aparte para poder reutilizarla. */
+    fun speak(parts: List<String>, key: String, model: String, voiceId: String) {
         val gen = ++generation
         releaseTrack()
-        val parts = if (eleven) listOf(cleanText(text)).filter { it.isNotEmpty() } else groupForRequests(text)
-        if (parts.isEmpty()) {
+        val texts = parts.map(::cleanText).filter { it.isNotEmpty() }
+        if (texts.isEmpty()) {
             main.post { if (gen == generation) cb.onDone() }
             return
         }
@@ -51,21 +114,13 @@ class NaturalVoice(private val cb: Callbacks) {
         val started = AtomicBoolean(false)
         Thread {
             var failure: String? = null
-            for (p in parts) {
+            for (t in texts) {
                 if (gen != generation) return@Thread
                 try {
-                    val ck = "$eleven|$model|$voice|$p"
-                    val hit = if (p.length <= 40) cache[ck] else null
-                    if (hit != null) {
-                        queue.put(hit)
-                    } else if (eleven) {
-                        val whole = streamEleven(p, key, model, voice, queue, gen)
-                        if (whole != null && p.length <= 40) cache[ck] = whole
-                    } else {
-                        val chunk = fetch(p, key, model, voice)
-                        if (p.length <= 40) cache[ck] = chunk
-                        queue.put(chunk)
-                    }
+                    val f = fileFor(t, model, voiceId)
+                    val hit = readCached(f)
+                    if (hit != null) queue.put(hit)
+                    else fetchEleven(t, key, model, voiceId, queue) { gen == generation }?.let { writeCached(f, it) }
                 } catch (e: Exception) {
                     failure = e.message ?: e.javaClass.simpleName
                     break
@@ -159,64 +214,11 @@ class NaturalVoice(private val cb: Callbacks) {
         .trim()
         .take(1500)
 
-    /** Primera frase sola (para empezar rápido) y el resto junto: así cada respuesta cuesta como mucho 2 peticiones. */
-    private fun groupForRequests(text: String): List<String> {
-        val clean = text
-            .replace(Regex("https?://\\S+"), "")
-            .replace(Regex("[*_#`~>|\\[\\]{}]"), "")
-            .replace(Regex("[\\p{So}\\p{Cs}]"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .take(1500)
-        if (clean.isEmpty()) return emptyList()
-        val sentences = Regex("(?<=[.!?…])\\s+").split(clean).map { it.trim() }.filter { it.isNotEmpty() }
-        if (sentences.size <= 1) return listOf(clean)
-        return listOf(sentences.first(), sentences.drop(1).joinToString(" "))
-    }
-
-    private fun fetch(text: String, key: String, model: String, voice: String): Chunk {
-        val body = JSONObject()
-            .put("model", model)
-            .put(
-                "input",
-                JSONArray().put(
-                    JSONObject()
-                        .put("type", "user_input")
-                        .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
-                )
-            )
-            .put("response_format", JSONObject().put("type", "audio"))
-            .put(
-                "generation_config",
-                JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", voice)))
-            )
-            .toString()
-
-        val conn = URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection() as HttpURLConnection
-        try {
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 30_000
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("x-goog-api-key", key.trim())
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("HTTP $code ${errorMessage(raw)}".trim())
-            val b64 = findAudio(JSONObject(raw)) ?: throw IOException("la respuesta no trajo audio")
-            return decode(Base64.decode(b64, Base64.DEFAULT))
-        } finally {
-            conn.disconnect()
-        }
-    }
-
     /**
      * ElevenLabs en STREAMING: el audio empieza a sonar con el primer trozo que llega (no espera a la frase completa).
-     * Pide PCM crudo; si el plan no permite un formato, prueba el siguiente. Devuelve el audio completo (para guardar en caché).
+     * Pide PCM crudo; si el plan no permite un formato, prueba el siguiente. Devuelve el audio completo (para guardar en disco).
      */
-    private fun streamEleven(text: String, key: String, model: String, voiceId: String, queue: LinkedBlockingQueue<Chunk>, gen: Int): Chunk? {
+    private fun fetchEleven(text: String, key: String, model: String, voiceId: String, queue: LinkedBlockingQueue<Chunk>?, alive: () -> Boolean): Chunk? {
         val body = JSONObject().put("text", text).put("model_id", model.ifBlank { "eleven_flash_v2_5" }).toString()
         var last = IOException("ElevenLabs no respondió")
         for ((format, rate) in listOf("pcm_24000" to 24000, "pcm_22050" to 22050, "pcm_16000" to 16000)) {
@@ -237,7 +239,7 @@ class NaturalVoice(private val cb: Callbacks) {
                     var carry = -1
                     val buf = ByteArray(4800)
                     conn.inputStream.use { input ->
-                        while (gen == generation) {
+                        while (alive()) {
                             val n = input.read(buf)
                             if (n < 0) break
                             if (n == 0) continue
@@ -250,7 +252,7 @@ class NaturalVoice(private val cb: Callbacks) {
                             }
                             if (bytes.isNotEmpty()) {
                                 all.write(bytes)
-                                queue.put(Chunk(bytes, rate))
+                                queue?.put(Chunk(bytes, rate))
                             }
                         }
                     }
@@ -278,50 +280,5 @@ class NaturalVoice(private val cb: Callbacks) {
             }
         }
         throw last
-    }
-
-    private fun errorMessage(raw: String): String = try {
-        JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty().take(140)
-    } catch (e: Exception) {
-        raw.take(100)
-    }
-
-    /** Busca en el JSON el último bloque de tipo audio con datos en base64. */
-    private fun findAudio(node: Any?): String? {
-        var found: String? = null
-        when (node) {
-            is JSONObject -> {
-                val data = node.optString("data")
-                if (node.optString("type") == "audio" && data.isNotEmpty()) found = data
-                val it = node.keys()
-                while (it.hasNext()) findAudio(node.opt(it.next()))?.let { f -> found = f }
-            }
-            is JSONArray -> for (i in 0 until node.length()) findAudio(node.opt(i))?.let { f -> found = f }
-        }
-        return found
-    }
-
-    /** Acepta WAV (con cabecera) o PCM crudo de 16 bits a 24 kHz. */
-    private fun decode(bytes: ByteArray): Chunk {
-        if (bytes.size > 44 && bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
-            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()
-        ) {
-            val rate = (bytes[24].toInt() and 0xFF) or ((bytes[25].toInt() and 0xFF) shl 8) or
-                ((bytes[26].toInt() and 0xFF) shl 16) or ((bytes[27].toInt() and 0xFF) shl 24)
-            var i = 12
-            while (i + 8 <= bytes.size) {
-                val id = String(bytes, i, 4, Charsets.US_ASCII)
-                val size = (bytes[i + 4].toInt() and 0xFF) or ((bytes[i + 5].toInt() and 0xFF) shl 8) or
-                    ((bytes[i + 6].toInt() and 0xFF) shl 16) or ((bytes[i + 7].toInt() and 0xFF) shl 24)
-                if (id == "data") {
-                    val start = i + 8
-                    val len = if (size <= 0 || start + size > bytes.size) bytes.size - start else size
-                    return Chunk(bytes.copyOfRange(start, start + len), if (rate in 8000..48000) rate else 24000)
-                }
-                i += 8 + maxOf(size, 0)
-            }
-            return Chunk(bytes.copyOfRange(44, bytes.size), if (rate in 8000..48000) rate else 24000)
-        }
-        return Chunk(bytes, 24000)
     }
 }

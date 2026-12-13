@@ -19,6 +19,7 @@ import com.robotdil.fire.core.FireCore
 import com.robotdil.fire.core.FireKnowledge
 import com.robotdil.fire.core.FireLearning
 import com.robotdil.fire.core.FireMemory
+import com.robotdil.fire.core.DemoBrain
 import com.robotdil.fire.research.Findings
 import com.robotdil.fire.research.Researcher
 import com.robotdil.fire.core.normalizeText
@@ -172,7 +173,7 @@ class FireViewModel(private val app: Application) {
         override fun onSpeakDone() = speechDone()
     })
 
-    private val natural = NaturalVoice(object : NaturalVoice.Callbacks {
+    private val natural = NaturalVoice(java.io.File(app.filesDir, "voice"), object : NaturalVoice.Callbacks {
         override fun onStart() = speechStarted()
         override fun onDone() = speechDone()
         override fun onFail(message: String) {
@@ -300,6 +301,7 @@ class FireViewModel(private val app: Application) {
     }
 
     private fun onEarReady() {
+        prewarmVoice()
         if (foreground && _ui.value.mode == FireMode.AWAKE) openWindow()
     }
 
@@ -499,11 +501,18 @@ class FireViewModel(private val app: Application) {
         if (!(settingsStore.state.value.speakReplies && speak(line))) chime()
     }
 
+    private val greetings = listOf(
+        "¿Qué necesita, señor?", "Dígame.", "Aquí estoy, señor.", "Lo escucho.", "¿En qué le ayudo?", "Dígame, señor.",
+        "¿Sí, señor?", "Presente, señor.", "A sus órdenes.", "Lo escucho, señor."
+    )
+    private val followUps = listOf("¿Necesita algo más, señor?", "¿Algo más, señor?", "¿Se le ofrece algo más?")
+    private val stockPhrases = listOf(
+        "Entendido, señor. Quedo en reposo.", "Hasta luego, señor.", "No tengo internet para buscar eso ahora, señor.",
+        "Hola, señor, soy Aurex. Así sueno con esta voz."
+    )
+
     private fun greeting(): String {
-        val options = listOf(
-            "¿Qué necesita, señor?", "Dígame.", "Aquí estoy, señor.", "Lo escucho.", "¿En qué le ayudo?", "Dígame, señor.",
-            "¿Sí, señor?", "Presente, señor.", "A sus órdenes.", "Lo escucho, señor."
-        ).filter { it != lastGreeting }
+        val options = greetings.filter { it != lastGreeting }
         return options.random().also { lastGreeting = it }
     }
 
@@ -657,30 +666,39 @@ class FireViewModel(private val app: Application) {
             memory.saveMessage(Role.USER, t)
             memory.saveMessage(Role.FIRE, reply.text)
             refreshAll()
-            val more = if (reply.text.trimEnd().endsWith("?")) "" else " " + listOf("¿Necesita algo más, señor?", "¿Algo más, señor?", "¿Se le ofrece algo más?").random()
+            val more = if (reply.text.trimEnd().endsWith("?")) "" else followUps.random()
             awaitingMore = more.isNotEmpty()
-            if (!(settingsStore.state.value.speakReplies && speak(reply.text.trimEnd() + more))) afterSpeech()
+            if (!(settingsStore.state.value.speakReplies && speak(reply.text.trimEnd(), more))) afterSpeech()
         }
     }
 
     // ---------- Voz ----------
 
-    private fun speak(text: String): Boolean {
+    /** [tail]: coletilla fija («¿Necesita algo más, señor?») que se guarda aparte para poder reutilizarla sin internet. */
+    private fun speak(text: String, tail: String = ""): Boolean {
         val s = settingsStore.state.value
-        pendingSpeech = text
-        lastSpoken = tokenize(text).toSet()
-        if (s.naturalVoice && isOnline() && SystemClock.elapsedRealtime() >= naturalBlockedUntil) {
-            // Si ya pusiste clave y Voice ID de ElevenLabs, esa es tu voz (no hace falta tocar nada más).
-            if (s.elevenKey.isNotBlank() && s.elevenVoiceId.isNotBlank()) {
-                natural.speak(text, s.elevenKey, s.elevenModel.trim(), s.elevenVoiceId.trim(), eleven = true)
-                return true
-            }
-            if (s.geminiKey.isNotBlank()) {
-                natural.speak(text, s.geminiKey.trim(), s.ttsModel.trim(), s.ttsVoice.trim())
+        val full = if (tail.isEmpty()) text else "$text $tail"
+        pendingSpeech = full
+        lastSpoken = tokenize(full).toSet()
+        // Con clave y Voice ID de ElevenLabs, esa es la voz. Sin internet suena si ya se guardó; si no, la del teléfono.
+        if (s.naturalVoice && elevenReady(s) && SystemClock.elapsedRealtime() >= naturalBlockedUntil) {
+            val parts = listOf(text, tail)
+            if (isOnline() || natural.isCached(parts, s.elevenModel, s.elevenVoiceId)) {
+                natural.speak(parts, s.elevenKey, s.elevenModel.trim(), s.elevenVoiceId.trim())
                 return true
             }
         }
-        return systemSpeak(text)
+        return systemSpeak(full)
+    }
+
+    private fun elevenReady(s: SettingsData) = s.elevenKey.isNotBlank() && s.elevenVoiceId.isNotBlank()
+
+    /** Con internet, guarda de antemano las frases fijas en tu voz para que también suenen sin conexión. */
+    private fun prewarmVoice() {
+        val s = settingsStore.state.value
+        if (s.naturalVoice && elevenReady(s) && isOnline()) {
+            natural.prewarm(greetings + followUps + stockPhrases + DemoBrain.phrases, s.elevenKey, s.elevenModel.trim(), s.elevenVoiceId.trim())
+        }
     }
 
     private fun systemSpeak(text: String): Boolean {
@@ -720,7 +738,8 @@ class FireViewModel(private val app: Application) {
     fun testVoice() {
         voiceError.value = ""
         naturalBlockedUntil = 0L
-        val ok = speak("Hola, señor, soy Aurex. Así sueno con esta voz.")
+        prewarmVoice()
+        val ok = speak(stockPhrases.last())
         if (!ok) showNotice("No hay una voz en español disponible. Instálala en Ajustes de Android > Texto a voz.")
     }
 

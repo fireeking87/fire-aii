@@ -42,7 +42,7 @@ class OpenAiCompatibleBrain(
             if (req.web.isNotBlank()) {
                 append("\nDatos que acabas de encontrar en internet. Responde SOLO con ellos, directo y fácil de entender; ")
                 append("NO digas «según…» ni nombres la fuente y NO agregues nada que no esté aquí. ")
-                append("Si no contestan lo que se preguntó, dilo en una frase. Ya buscaste: NO escribas [BUSCAR].\n").append(req.web).append('\n')
+                append("Si no contestan lo que se preguntó, dilo en una frase.\n").append(req.web).append('\n')
             }
             if (req.knowledge.isNotEmpty()) {
                 append("\nConocimientos de tu biblioteca relevantes (úsalos solo si ayudan):\n")
