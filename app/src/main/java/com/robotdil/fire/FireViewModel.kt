@@ -73,7 +73,8 @@ class FireViewModel(private val app: Application) {
     val auth = com.robotdil.fire.services.ServiceAuth(app)
     val spotify = com.robotdil.fire.services.SpotifyService(app, auth)
     val gmail = com.robotdil.fire.services.GmailService(app, auth)
-    val core = FireCore(memory, knowledge, learning, research, { settingsStore.state.value }, { isOnline() }, tools, spotify, gmail)
+    val apps = com.robotdil.fire.apps.AppControl(app)
+    val core = FireCore(memory, knowledge, learning, research, { settingsStore.state.value }, { isOnline() }, tools, spotify, gmail, apps)
 
     init { core.onResearch = ::showResearch }
 

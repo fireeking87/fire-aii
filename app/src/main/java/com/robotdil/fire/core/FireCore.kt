@@ -20,7 +20,8 @@ class FireCore(
     private val online: () -> Boolean = { true },
     private val tools: Tools? = null,
     private val spotify: com.robotdil.fire.services.SpotifyService? = null,
-    private val gmail: com.robotdil.fire.services.GmailService? = null
+    private val gmail: com.robotdil.fire.services.GmailService? = null,
+    private val apps: com.robotdil.fire.apps.AppControl? = null
 ) {
     private val demo = DemoBrain()
 
@@ -65,6 +66,7 @@ class FireCore(
 
     /** Acciones locales rápidas (sin pasar por el modelo): música y calendario. */
     private suspend fun localAction(t: Tools, text: String): String? {
+        apps?.handle(text)?.let { return it }
         val n = normalizeText(text).trim().trim('.', '!', '?', ',')
         when (n) {
             "pausa", "pausar", "pausa la musica", "pausa la cancion", "para la musica", "detener la musica", "quita la musica" ->
@@ -76,26 +78,28 @@ class FireCore(
                 return t.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
             "anterior", "cancion anterior", "la anterior" -> return t.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
         }
+        val off = { id: String -> "${com.robotdil.fire.apps.AppCatalog.byId(id)?.name} no está activada, señor. Actívela en Aplicaciones." }
+        if (apps?.isOn("calendar") == false && Regex("que tengo (?:para )?(hoy|manana)|mi agenda|mi calendario").containsMatchIn(n)) return off("calendar")
         if (Regex("que tengo (?:para )?(hoy|manana)|tengo algo (hoy|manana)|mi agenda|mi calendario|que eventos tengo|que hay en mi agenda").containsMatchIn(n)) {
             return t.agenda(if (n.contains("manana")) 1 else 0)
         }
-        val sp = spotify?.takeIf { it.connected }
+        val sp = spotify?.takeIf { it.connected && apps?.isOn("spotify") != false }
         if (sp != null && Regex("^(?:que suena|que cancion es esta|que estoy escuchando|como se llama esta cancion)").containsMatchIn(n)) {
             return sp.nowPlaying()
         }
         val gm = gmail
         if (gm != null) {
-            val off = "Gmail no está conectado, señor. Se conecta en Ajustes."
+            val gmOff = if (apps?.isOn("gmail") == false) off("gmail") else "Gmail no está conectado, señor. Se conecta en Ajustes."
             if (Regex("correos? (?:nuevos?|sin leer|pendientes?)|tengo (?:algun )?(?:correo|mail)|mis correos|revisa (?:mi )?(?:correo|bandeja)|bandeja de entrada|que correos tengo").containsMatchIn(n)) {
-                return if (gm.connected) gm.unread() else off
+                return if (gm.connected && apps?.isOn("gmail") != false) gm.unread() else gmOff
             }
             if (Regex("ultimo (?:correo|mail)|lee (?:mi |el )?(?:ultimo )?correo").containsMatchIn(n)) {
-                return if (gm.connected) gm.latest() else off
+                return if (gm.connected && apps?.isOn("gmail") != false) gm.latest() else gmOff
             }
         }
         musicRe.find(n)?.let { m ->
             val q = m.groupValues[1].trim()
-            if (q.isNotEmpty() && !notMusic.containsMatchIn(q)) return if (sp != null) sp.play(q) else t.playMusic(q)
+            if (q.isNotEmpty() && !notMusic.containsMatchIn(q)) return if (sp != null) sp.play(q) else if (apps?.isOn("spotify") == false) off("spotify") else t.playMusic(q)
         }
         return null
     }

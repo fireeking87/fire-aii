@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -99,6 +100,9 @@ fun MainScreen(vm: FireViewModel, onNavigate: (Screen) -> Unit) {
                 }
                 IconButton(onClick = { onNavigate(Screen.MEMORY) }) {
                     Icon(Icons.Filled.Memory, contentDescription = "Memoria", tint = FireColors.Muted)
+                }
+                IconButton(onClick = { onNavigate(Screen.APPS) }) {
+                    Icon(Icons.Filled.Apps, contentDescription = "Aplicaciones", tint = FireColors.Muted)
                 }
                 IconButton(onClick = { onNavigate(Screen.SETTINGS) }) {
                     Icon(Icons.Filled.Settings, contentDescription = "Ajustes", tint = FireColors.Muted)

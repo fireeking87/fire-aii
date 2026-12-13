@@ -30,7 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class Screen { MAIN, CHAT, MEMORY, SETTINGS }
+enum class Screen { MAIN, CHAT, MEMORY, APPS, SETTINGS }
 
 /** Marco común de las pantallas secundarias; el contenido se limita a 640dp para tabletas. */
 @Composable

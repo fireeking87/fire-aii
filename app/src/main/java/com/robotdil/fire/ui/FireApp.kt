@@ -82,6 +82,7 @@ fun FireApp(vm: FireViewModel) {
         Screen.MAIN -> MainScreen(vm, onNavigate = { screen = it })
         Screen.CHAT -> ChatScreen(vm, onBack = { screen = Screen.MAIN })
         Screen.MEMORY -> MemoryScreen(vm, onBack = { screen = Screen.MAIN })
+        Screen.APPS -> AppsScreen(vm, onBack = { screen = Screen.MAIN }, onSettings = { screen = Screen.SETTINGS })
         Screen.SETTINGS -> SettingsScreen(vm, onBack = { screen = Screen.MAIN })
     }
 }
